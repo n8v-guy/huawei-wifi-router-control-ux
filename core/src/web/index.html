@@ -1,0 +1,935 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Router devices</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      font: 14px/1.4 ui-sans-serif, system-ui, sans-serif;
+      min-width: 700px;
+    }
+    .chrome {
+      flex: 0 0 auto;
+      border-bottom: 1px solid;
+    }
+    main { flex: 1 1 auto; min-height: 0; overflow: auto; max-width: none; margin: 0; padding: 0 16px; }
+    .toolbar, .settings, .note, .error {
+      border: 1px solid;
+      border-radius: 12px;
+    }
+    .toolbar, .settings { padding: 8px 10px; margin-bottom: 12px; }
+    header.top {
+      display: grid;
+      grid-template-columns: var(--cols, max-content max-content max-content max-content max-content) minmax(0, 1fr);
+      align-items: center;
+      min-height: 40px;
+      padding: 6px 16px;
+      white-space: nowrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    header.top .joint { grid-column: span 2; position: relative; }
+    header input[type="search"] {
+      width: 100%;
+      min-width: 18ch;
+      padding: 4px 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    header input[type="search"].active { font-weight: 650; }
+    header .title {
+      display: flex;
+      gap: 8px;
+      align-items: baseline;
+      min-width: 0;
+      border: 0;
+      padding: 0;
+      font: inherit;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    header .title .host { font-weight: 500; }
+    #summary { display: block; overflow: hidden; text-overflow: ellipsis; }
+    .suggest {
+      position: absolute;
+      top: calc(100% + 2px);
+      left: 0;
+      right: 16px;
+      z-index: 3;
+      display: flex;
+      flex-direction: column;
+      max-height: 240px;
+      overflow: auto;
+      border: 1px solid;
+      background: white;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .suggest button {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      border: 0;
+      border-radius: 0;
+      padding: 4px 8px;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .suggest button .weight { font-weight: 500; }
+    .suggest button[aria-pressed="true"],
+    .suggest button.active { font-weight: 650; }
+    .suggest button[aria-pressed="true"] .weight,
+    .suggest button.active .weight { font-weight: 650; }
+    .setup {
+      margin: 12px 0 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    body.signed-out header.top,
+    body.signed-out .suggest,
+    body.signed-out .cols,
+    body.signed-out table { display: none; }
+    body.signed-out .settings form {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    body.signed-out .settings form .joint { display: contents; }
+    body.signed-out .settings form input { width: auto; }
+    body.signed-out .settings form input[name="host"] { width: 15ch; }
+    body.signed-out .settings form input[name="username"] { width: 12ch; }
+    body.signed-out .settings form input[name="password"] { width: 18ch; }
+    small { font-size: smaller; }
+    td.addr-col small { display: block; }
+    .toolbar, .settings form, .row-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .settings {
+      border: 0;
+      border-radius: 0;
+      border-top: 1px solid;
+      margin: 0;
+      padding: 8px 16px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .settings form {
+      display: grid;
+      grid-template-columns: var(--cols, max-content max-content max-content max-content max-content) minmax(0, 1fr);
+      align-items: center;
+      gap: 0;
+    }
+    .settings form .joint { grid-column: span 2; }
+    .settings form input {
+      width: 100%;
+      min-width: 0;
+      padding: 4px 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .settings form button {
+      width: max-content;
+      border: 0;
+      padding: 0;
+      font: inherit;
+      cursor: pointer;
+    }
+    input, select, button {
+      font: inherit;
+      border: 1px solid;
+      border-radius: 8px;
+      padding: 7px 10px;
+    }
+    input[type="search"] { min-width: 0; }
+    button { cursor: pointer; }
+    button.primary { white-space: nowrap; }
+    table, .cols { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; border: 0; border-radius: 0; }
+    td { text-align: left; padding: 0; border-bottom: 1px solid; vertical-align: middle; }
+    .cols {
+      display: grid;
+      grid-template-columns: var(--cols, max-content max-content max-content max-content max-content) minmax(0, 1fr);
+      align-items: center;
+      width: auto;
+      height: 24px;
+      padding: 0 16px;
+      overflow: hidden;
+      border-top: 1px solid;
+      font-weight: 650;
+      white-space: nowrap;
+    }
+    body.allow-off .cols .allow-col button, body.allow-off td.allow-col, body.allow-off col.check-col { display: none; }
+    .line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .seen-text { flex: 0 0 auto; white-space: nowrap; }
+    .forget-slot {
+      flex: 0 0 auto;
+    }
+    .cols button {
+      border: 0;
+      padding: 0;
+      font: inherit;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    button.forget {
+      border: 0;
+      padding: 0;
+      font: inherit;
+      cursor: pointer;
+    }
+    .cols button[aria-sort="ascending"]::after { content: " ↑"; }
+    .cols button[aria-sort="descending"]::after { content: " ↓"; }
+    tr:last-child td { border-bottom: 0; }
+    td input[type="checkbox"] { margin: 0; }
+    .dot { flex: 0 0 auto; color: gray; }
+    .dot.on { color: green; }
+    .band { flex: 0 0 auto; }
+    td input.name {
+      width: 18ch;
+      max-width: 18ch;
+      border: 0;
+      border-radius: 0;
+      padding: 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    td input.name:focus { outline: none; }
+    .note, .error { padding: 10px 12px; margin-bottom: 12px; }
+    .hidden { display: none; }
+    body.signed-out .settings,
+    body.signed-out .settings.hidden {
+      display: block;
+      border-top: 0;
+      padding: 6px 16px;
+      min-height: 40px;
+    }
+    label.switch { display: flex; gap: 8px; align-items: center; }
+    .switches { display: flex; gap: 12px; align-items: center; }
+  </style>
+</head>
+<body>
+  <div class="chrome" id="chrome">
+    <header class="top">
+      <div class="name-col">
+        <button type="button" class="title" id="title" aria-expanded="false" aria-controls="settings">Router<small class="host hidden" id="host"></small></button>
+      </div>
+      <div class="joint">
+        <input type="search" id="q" maxlength="18" placeholder="Filter by name" aria-label="Filter devices" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false">
+        <div class="suggest hidden" id="suggest" role="listbox"></div>
+      </div>
+      <div>
+        <small id="summary">Loading…</small>
+      </div>
+      <div class="allow-col">
+        <div class="switches">
+          <label class="switch"><input type="checkbox" id="whitelistMode"> Limit</label>
+          <label class="switch"><input type="checkbox" id="techMode"> Tech</label>
+        </div>
+      </div>
+    </header>
+    <section class="settings hidden" id="settings">
+      <form id="settingsForm">
+        <div>
+          <input name="host" placeholder="192.168.3.1" aria-label="Router address">
+        </div>
+        <div class="joint">
+          <input name="username" placeholder="admin" aria-label="User name">
+        </div>
+        <div>
+          <input name="password" type="password" placeholder="Router password" aria-label="Router password">
+        </div>
+        <div>
+          <button class="primary" type="submit" id="settingsBtn">Connect</button>
+        </div>
+      </form>
+    </section>
+    <div class="cols">
+      <div><button type="button" data-sort="name">Device</button></div>
+      <div><button type="button" data-sort="lastConnection" id="connectionHead">Connection</button></div>
+      <div class="band-col"><button type="button" data-sort="band" id="bandHead">Band</button></div>
+      <div><button type="button" data-sort="ip">Address</button></div>
+      <div class="allow-col"><button type="button" data-sort="whitelist">Allow</button></div>
+      <div class="fill-col"></div>
+    </div>
+  </div>
+  <main>
+    <div class="error hidden" id="error"></div>
+    <div class="note hidden" id="note"></div>
+    <p class="setup hidden" id="setup">Set the router address and password to load devices.</p>
+
+    <table>
+      <colgroup>
+        <col class="name-col">
+        <col class="seen-col">
+        <col class="band-col">
+        <col class="addr-col">
+        <col class="check-col">
+        <col class="fill-col">
+      </colgroup>
+      <tbody id="rows"></tbody>
+    </table>
+  </main>
+  <script>
+    const els = {
+      chrome: document.getElementById('chrome'),
+      title: document.getElementById('title'),
+      host: document.getElementById('host'),
+      summary: document.getElementById('summary'),
+      suggest: document.getElementById('suggest'),
+      setup: document.getElementById('setup'),
+      error: document.getElementById('error'),
+      note: document.getElementById('note'),
+      rows: document.getElementById('rows'),
+      q: document.getElementById('q'),
+      whitelistMode: document.getElementById('whitelistMode'),
+      techMode: document.getElementById('techMode'),
+      connectionHead: document.getElementById('connectionHead'),
+      bandHead: document.getElementById('bandHead'),
+      settings: document.getElementById('settings'),
+      form: document.getElementById('settingsForm'),
+      settingsBtn: document.getElementById('settingsBtn'),
+    };
+    let busy = false;
+    let settingsOpen = false;
+    let sortKey = '';
+    let sortDir = 'asc';
+    let session = { passwordSet: false, enrolled: false };
+    let platformReady = false;
+    let nameSuggestions = [];
+    let suggestOpen = false;
+    let suggestIndex = -1;
+
+    function show(el, text) {
+      el.textContent = text || '';
+      el.classList.toggle('hidden', !text);
+    }
+
+    function fitChrome() {
+      document.documentElement.style.setProperty('--chrome-h', els.chrome.offsetHeight + 'px');
+    }
+
+    function textWidth(node) {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return range.getBoundingClientRect().width;
+    }
+
+    function cellContentWidth(cell) {
+      const name = cell.querySelector('input.name');
+      if (name) return name.getBoundingClientRect().width;
+      if (cell.classList.contains('seen')) {
+        const line = cell.querySelector('.line');
+        const parts = [...line.children].filter((child) => getComputedStyle(child).display !== 'none');
+        const width = parts.reduce((sum, child) => sum + child.getBoundingClientRect().width, 0);
+        return width + Math.max(0, parts.length - 1) * 8;
+      }
+      if (cell.classList.contains('band-col')) {
+        const band = cell.querySelector('.band');
+        const forget = cell.querySelector('button');
+        return Math.max(band ? band.getBoundingClientRect().width : 0, forget ? forget.getBoundingClientRect().width : 0);
+      }
+      if (cell.classList.contains('allow-col')) {
+        const box = cell.querySelector('input');
+        const slot = cell.querySelector('.forget-slot');
+        return (box ? box.getBoundingClientRect().width : 0) + (slot ? 8 + slot.getBoundingClientRect().width : 0);
+      }
+      let width = 0;
+      for (const child of cell.children) width = Math.max(width, textWidth(child));
+      return width;
+    }
+
+    function fitColumns() {
+      const headers = [...document.querySelectorAll('.cols > div')].filter((el) => !el.classList.contains('fill-col') && getComputedStyle(el).display !== 'none');
+      const rows = [...els.rows.querySelectorAll('tr')].filter((tr) => tr.querySelector('input.name'));
+      const gap = 16;
+      const widths = headers.map((header, index) => {
+        const button = header.querySelector('button');
+        let width = button && getComputedStyle(button).display !== 'none' ? button.scrollWidth : 0;
+        for (const row of rows) {
+          const cell = row.children[index];
+          if (cell && getComputedStyle(cell).display !== 'none') width = Math.max(width, cellContentWidth(cell));
+        }
+        return Math.ceil(width) + (index === headers.length - 1 ? 0 : gap);
+      });
+      if (widths[0] != null) {
+        const title = Math.ceil(els.title.scrollWidth);
+        widths[0] = Math.max(widths[0], title + (headers.length > 1 ? gap : 0));
+      }
+      if (widths[1] != null && widths[2] != null && getComputedStyle(els.q).display !== 'none') {
+        const filter = Math.ceil(parseFloat(getComputedStyle(els.q).minWidth) || els.q.getBoundingClientRect().width);
+        const span = widths[1] + widths[2] - gap;
+        if (filter > span) widths[2] += filter - span;
+      }
+      if (widths[3] != null) {
+        const summary = Math.ceil(textWidth(els.summary));
+        const pad = headers.length > 4 ? gap : 0;
+        widths[3] = Math.max(widths[3], summary + pad);
+        if (settingsOpen) {
+          const password = els.form.password;
+          const style = getComputedStyle(password);
+          const probe = document.createElement('span');
+          probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;font:' + style.font;
+          probe.textContent = password.placeholder || '';
+          document.body.append(probe);
+          const text = Math.ceil(probe.getBoundingClientRect().width);
+          probe.remove();
+          const chrome = Math.ceil(
+            parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth),
+          );
+          widths[3] = Math.max(widths[3], text + chrome + pad);
+        }
+      }
+      if (widths[4] != null && getComputedStyle(document.querySelector('header.top .switches')).display !== 'none') {
+        const switches = document.querySelector('header.top .switches');
+        widths[4] = Math.max(widths[4], Math.ceil(switches.getBoundingClientRect().width));
+      }
+      document.documentElement.style.setProperty('--cols', widths.map((width) => width + 'px').join(' '));
+      const topCells = [...document.querySelectorAll('header.top > div')].filter((el) => !el.classList.contains('fill-col') && getComputedStyle(el).display !== 'none');
+      headers.forEach((header, index) => {
+        header.style.paddingRight = index === headers.length - 1 ? '0px' : gap + 'px';
+      });
+      topCells.forEach((cell, index) => {
+        cell.style.paddingRight = index === topCells.length - 1 ? '0px' : gap + 'px';
+      });
+      [...els.form.children].forEach((cell, index, cells) => {
+        cell.style.paddingRight = index === cells.length - 1 ? '0px' : gap + 'px';
+      });
+      for (const col of document.querySelectorAll('col')) {
+        const index = [...col.parentElement.children].indexOf(col);
+        col.style.width = widths[index] != null ? widths[index] + 'px' : '';
+      }
+      for (const cell of els.rows.querySelectorAll('td')) {
+        const rowCells = [...cell.parentElement.children].filter((td) => getComputedStyle(td).display !== 'none');
+        const last = rowCells[rowCells.length - 1] === cell;
+        cell.style.paddingRight = last || getComputedStyle(cell).display === 'none' ? '0px' : gap + 'px';
+      }
+      fitChrome();
+    }
+
+    function setSettingsOpen(open) {
+      settingsOpen = document.body.classList.contains('signed-out') ? true : !!open;
+      els.settings.classList.toggle('hidden', !settingsOpen);
+      els.title.setAttribute('aria-expanded', settingsOpen ? 'true' : 'false');
+      fitColumns();
+    }
+
+    function setHost(host, connected) {
+      if (host) els.form.host.value = host;
+      const show = !!connected && !!host;
+      els.host.textContent = show ? host : '';
+      els.host.classList.toggle('hidden', !show);
+    }
+
+    function visibleSuggestions() {
+      const text = els.q.value.trim().toLowerCase();
+      return nameSuggestions.filter((item) => {
+        const word = item.word.toLowerCase();
+        return word !== text && (text === '' || word.includes(text));
+      });
+    }
+
+    function applySuggestion(word) {
+      els.q.value = word;
+      paintFilter();
+      writeView();
+      load(false);
+    }
+
+    function paintSuggestions() {
+      const items = visibleSuggestions();
+      const text = els.q.value.trim().toLowerCase();
+      const show = suggestOpen && items.length > 0 && !document.body.classList.contains('signed-out');
+      if (suggestIndex >= items.length) suggestIndex = items.length - 1;
+      els.suggest.replaceChildren();
+      items.forEach((item, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        const word = document.createElement('span');
+        word.textContent = item.word;
+        const weight = document.createElement('span');
+        weight.className = 'weight';
+        weight.textContent = String(item.weight);
+        button.append(word, weight);
+        button.setAttribute('role', 'option');
+        button.setAttribute('aria-label', item.word + ' ' + item.weight);
+        button.setAttribute('aria-pressed', item.word.toLowerCase() === text ? 'true' : 'false');
+        button.classList.toggle('active', index === suggestIndex);
+        button.addEventListener('click', () => applySuggestion(item.word));
+        els.suggest.append(button);
+      });
+      els.suggest.classList.toggle('hidden', !show);
+      els.q.setAttribute('aria-expanded', show ? 'true' : 'false');
+    }
+
+    function setSignedOut(signedOut) {
+      document.body.classList.toggle('signed-out', signedOut);
+      els.setup.classList.toggle('hidden', !signedOut);
+      if (signedOut) {
+        els.summary.textContent = '';
+        els.rows.innerHTML = '';
+        nameSuggestions = [];
+        paintSuggestions();
+        setHost(els.form.host.value, false);
+        setSettingsOpen(true);
+      }
+    }
+
+    function paintSettingsButton(configured) {
+      const loggedIn = !!configured;
+      els.settingsBtn.type = loggedIn ? 'button' : 'submit';
+      els.settingsBtn.textContent = loggedIn ? 'Logout' : 'Connect';
+    }
+
+    function shortAge(minutes) {
+      const total = Math.max(0, Math.floor(minutes));
+      const days = Math.floor(total / 1440);
+      if (days > 0) return days + 'd';
+      const hours = Math.floor(total / 60);
+      if (hours > 0) return hours + 'h';
+      return total + 'm';
+    }
+
+    function when(iso) {
+      if (!iso) return 'Unknown';
+      const date = new Date(iso);
+      if (Number.isNaN(date.getTime())) return 'Unknown';
+      return shortAge((Date.now() - date.getTime()) / 60000);
+    }
+
+    function connectedFor(seconds) {
+      return shortAge(Number(seconds) / 60);
+    }
+
+    function techOn() {
+      return !!els.techMode.checked;
+    }
+
+    function formatRate(value) {
+      const n = Math.max(0, Number(value) || 0);
+      if (n >= 1024) return (n / 1024).toFixed(n >= 10240 ? 0 : 1) + 'M';
+      return String(n);
+    }
+
+    function paintTechHeads() {
+      const tech = techOn();
+      els.connectionHead.textContent = tech ? 'RSSI' : 'Connection';
+      els.bandHead.textContent = tech ? 'Rate' : 'Band';
+    }
+
+    const sortKeys = ['name', 'band', 'ip', 'lastConnection', 'whitelist'];
+
+    function viewParams() {
+      const params = new URLSearchParams(location.search);
+      if (!params.toString() && location.hash.startsWith('#')) return new URLSearchParams(location.hash.slice(1));
+      return params;
+    }
+
+    function paintFilter() {
+      els.q.classList.toggle('active', els.q.value.trim() !== '');
+    }
+
+    function readView() {
+      const params = viewParams();
+      els.q.value = params.get('q') || '';
+      paintFilter();
+      const sort = params.get('sort') || '';
+      sortKey = sortKeys.includes(sort) ? sort : '';
+      sortDir = params.get('dir') === 'asc' ? 'asc' : params.get('dir') === 'desc' ? 'desc' : 'asc';
+      els.techMode.checked = params.get('tech') === '1';
+      paintTechHeads();
+    }
+
+    function writeView() {
+      const params = new URLSearchParams();
+      if (els.q.value) params.set('q', els.q.value);
+      if (sortKey) {
+        params.set('sort', sortKey);
+        params.set('dir', sortDir);
+      }
+      if (techOn()) params.set('tech', '1');
+      const next = params.toString();
+      const search = next ? '?' + next : '';
+      if (location.search !== search || location.hash) history.replaceState(null, '', location.pathname + search);
+    }
+
+    function queryParams() {
+      const params = new URLSearchParams({ q: els.q.value });
+      if (sortKey) {
+        params.set('sort', sortKey);
+        params.set('dir', sortDir);
+      }
+      if (techOn()) params.set('tech', '1');
+      return params;
+    }
+
+    function query() {
+      return '/api/state?' + queryParams().toString();
+    }
+
+    function paintSort() {
+      for (const button of document.querySelectorAll('.cols button[data-sort]')) {
+        const active = button.dataset.sort === sortKey;
+        const dir = active ? (sortDir === 'desc' ? 'descending' : 'ascending') : 'none';
+        button.setAttribute('aria-sort', dir);
+      }
+    }
+
+    async function api(path, options) {
+      const res = await fetch(path, { credentials: 'same-origin', ...options });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Request failed');
+      return data;
+    }
+
+    function bytesFromB64(value) {
+      const padded = value.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((value.length + 3) % 4);
+      const raw = atob(padded);
+      const out = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+      return out.buffer;
+    }
+
+    function b64FromBytes(buffer) {
+      const bytes = new Uint8Array(buffer);
+      let raw = '';
+      for (const byte of bytes) raw += String.fromCharCode(byte);
+      return btoa(raw).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+    }
+
+    async function platformAvailable() {
+      if (!window.PublicKeyCredential || !navigator.credentials) return false;
+      try {
+        return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+      } catch {
+        return false;
+      }
+    }
+
+    async function createPlatformRegistration() {
+      const options = await api('/api/webauthn/register/options', { method: 'POST' });
+      const credential = await navigator.credentials.create({
+        publicKey: {
+          ...options,
+          challenge: bytesFromB64(options.challenge),
+          user: { ...options.user, id: bytesFromB64(options.user.id) },
+        },
+      });
+      return {
+        id: b64FromBytes(credential.rawId),
+        clientDataJSON: b64FromBytes(credential.response.clientDataJSON),
+        attestationObject: b64FromBytes(credential.response.attestationObject),
+      };
+    }
+
+    async function assertPlatform(purpose) {
+      const options = await api('/api/webauthn/unlock/options?purpose=' + purpose, { method: 'POST' });
+      const credential = await navigator.credentials.get({
+        publicKey: {
+          challenge: bytesFromB64(options.challenge),
+          rpId: options.rpId,
+          timeout: options.timeout,
+          userVerification: 'required',
+          allowCredentials: options.allowCredentials.map((item) => ({ type: item.type, id: bytesFromB64(item.id) })),
+        },
+      });
+      return {
+        id: b64FromBytes(credential.rawId),
+        clientDataJSON: b64FromBytes(credential.response.clientDataJSON),
+        authenticatorData: b64FromBytes(credential.response.authenticatorData),
+        signature: b64FromBytes(credential.response.signature),
+      };
+    }
+
+    function editingName() {
+      const active = document.activeElement;
+      if (!(active instanceof HTMLInputElement) || !active.classList.contains('name') || !active.dataset.mac) return null;
+      return {
+        mac: active.dataset.mac,
+        value: active.value,
+        start: active.selectionStart,
+        end: active.selectionEnd,
+      };
+    }
+
+    function restoreEditingName(edit) {
+      if (!edit) return;
+      const input = [...els.rows.querySelectorAll('input.name')].find((el) => el.dataset.mac === edit.mac);
+      if (!input) return;
+      input.value = edit.value;
+      input.focus({ preventScroll: true });
+      if (edit.start != null && edit.end != null) input.setSelectionRange(edit.start, edit.end);
+    }
+
+    function render(state) {
+      const editing = editingName();
+      els.whitelistMode.checked = !!state.whitelistMode;
+      els.whitelistMode.disabled = !state.configured || busy;
+      document.body.classList.toggle('allow-off', !state.whitelistMode);
+      if (!state.whitelistMode && sortKey === 'whitelist') {
+        sortKey = '';
+        sortDir = 'asc';
+        writeView();
+      }
+      setHost(state.routerAddress, state.configured);
+      paintSettingsButton(state.configured);
+      setSignedOut(!state.configured);
+      nameSuggestions = Array.isArray(state.suggestions) ? state.suggestions : [];
+      paintSuggestions();
+      if (!state.configured) {
+        if (!settingsOpen) setSettingsOpen(true);
+        show(els.note, state.note);
+        fitColumns();
+        return;
+      }
+      const online = state.devices.filter((d) => d.active).length;
+      els.summary.textContent = online + ' online · ' + state.devices.length + ' total';
+      show(els.note, state.note);
+      paintTechHeads();
+      paintSort();
+      els.rows.innerHTML = '';
+      if (state.devices.length === 0) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = '<td colspan="' + (state.whitelistMode ? 6 : 5) + '">No devices match this filter.</td>';
+        els.rows.append(tr);
+        fitColumns();
+        return;
+      }
+      for (const d of state.devices) {
+        const tr = document.createElement('tr');
+        const name = document.createElement('td');
+        const label = document.createElement('input');
+        label.type = 'text';
+        label.className = 'name';
+        label.placeholder = 'Name';
+        label.maxLength = state.nameMax || 18;
+        label.dataset.mac = d.mac;
+        label.value = d.named ? d.name.slice(0, 18) : '';
+        label.setAttribute('aria-label', 'Device name');
+        label.addEventListener('change', () => mutateVerified('/api/local-name', { mac: d.mac, name: label.value }));
+        name.append(label);
+        const addr = document.createElement('td');
+        addr.className = 'addr-col';
+        addr.innerHTML = '<small></small><small></small>';
+        addr.children[0].textContent = d.ip ? d.ip + (techOn() && d.isGuest ? ' G' : '') : 'No IP';
+        addr.children[1].textContent = d.mac;
+        const seen = document.createElement('td');
+        seen.className = 'seen';
+        const seenLine = document.createElement('div');
+        seenLine.className = 'line';
+        const mark = document.createElement('span');
+        mark.className = d.active ? 'dot on' : 'dot';
+        mark.title = d.active ? 'Online' : 'Disconnected';
+        mark.setAttribute('aria-label', d.active ? 'Online' : 'Disconnected');
+        mark.textContent = d.active ? '●' : '○';
+        const seenText = document.createElement('div');
+        seenText.className = 'seen-text';
+        seenText.textContent = d.active
+          ? (techOn() ? (d.rssi != null ? String(d.rssi) : '') : (d.associatedSeconds != null ? connectedFor(d.associatedSeconds) : ''))
+          : when(d.lastConnectedAt);
+        seenLine.append(mark, seenText);
+        seen.append(seenLine);
+        const bandCell = document.createElement('td');
+        bandCell.className = 'band-col';
+        if (techOn() && d.active) {
+          const rate = document.createElement('small');
+          rate.className = 'band';
+          rate.textContent = formatRate(d.upRate) + '/' + formatRate(d.downRate);
+          bandCell.append(rate);
+        } else if (d.band) {
+          const band = document.createElement('small');
+          band.className = 'band';
+          band.textContent = d.band === '2.4' ? '2.4G' : d.band === '5' ? '5GHz' : d.band;
+          bandCell.append(band);
+        } else if (!d.active && !d.thisMachine) {
+          const forget = document.createElement('button');
+          forget.type = 'button';
+          forget.className = 'forget';
+          forget.textContent = 'Forget';
+          forget.disabled = busy;
+          forget.addEventListener('click', () => mutateVerified('/api/forget', { mac: d.mac }));
+          bandCell.append(forget);
+        }
+        const listed = document.createElement('td');
+        listed.className = 'allow-col';
+        const allow = document.createElement('input');
+        allow.type = 'checkbox';
+        allow.checked = d.whitelisted;
+        allow.disabled = busy || (d.thisMachine && d.whitelisted && state.whitelistMode);
+        allow.setAttribute('aria-label', 'Allow');
+        allow.addEventListener('change', () => mutateVerified('/api/whitelist', { mac: d.mac, whitelisted: allow.checked }));
+        listed.append(allow);
+        const fill = document.createElement('td');
+        fill.className = 'fill-col';
+        tr.append(name, seen, bandCell, addr, listed, fill);
+        els.rows.append(tr);
+      }
+      restoreEditingName(editing);
+      fitColumns();
+    }
+
+    async function load(refresh) {
+      try {
+        const path = refresh ? query() + '&refresh=1' : query();
+        const state = await api(path);
+        show(els.error, '');
+        render(state);
+        if (state.routerAddress) els.form.host.value = state.routerAddress;
+        if (state.username) els.form.username.value = state.username;
+        fitChrome();
+      } catch (err) {
+        show(els.error, err.message);
+        fitChrome();
+      }
+    }
+
+    async function mutate(path, body) {
+      busy = true;
+      try {
+        const state = await api(path + '?' + queryParams().toString(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        show(els.error, '');
+        render(state);
+      } catch (err) {
+        show(els.error, err.message);
+        await load(false);
+      } finally {
+        busy = false;
+        els.whitelistMode.disabled = false;
+      }
+    }
+
+    async function mutateVerified(path, body) {
+      try {
+        session = await api('/api/session');
+        if (platformReady) {
+          if (!session.enrolled) body.registration = await createPlatformRegistration();
+          else body.assertion = await assertPlatform('mutate');
+        }
+        await mutate(path, body);
+        session = await api('/api/session');
+      } catch (err) {
+        show(els.error, err.message);
+        await load(false);
+      }
+    }
+
+    async function boot() {
+      platformReady = await platformAvailable();
+      session = await api('/api/session');
+      if (session.routerAddress) setHost(session.routerAddress, session.passwordSet);
+      if (session.username) els.form.username.value = session.username;
+      paintSettingsButton(session.passwordSet);
+      fitChrome();
+      readView();
+      writeView();
+      await load(true);
+    }
+
+    els.title.addEventListener('click', () => setSettingsOpen(!settingsOpen));
+    window.addEventListener('resize', () => { fitColumns(); fitChrome(); });
+    els.q.addEventListener('focus', () => {
+      suggestOpen = true;
+      paintSuggestions();
+    });
+    els.q.addEventListener('blur', () => {
+      suggestOpen = false;
+      suggestIndex = -1;
+      paintSuggestions();
+    });
+    els.q.addEventListener('input', () => {
+      suggestOpen = true;
+      suggestIndex = -1;
+      paintFilter();
+      writeView();
+      paintSuggestions();
+      load(false);
+    });
+    els.q.addEventListener('keydown', (event) => {
+      const items = visibleSuggestions();
+      if (!suggestOpen || items.length === 0) return;
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        suggestIndex = (suggestIndex + 1) % items.length;
+        paintSuggestions();
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        suggestIndex = (suggestIndex <= 0 ? items.length : suggestIndex) - 1;
+        paintSuggestions();
+      } else if (event.key === 'Enter' && suggestIndex >= 0) {
+        event.preventDefault();
+        applySuggestion(items[suggestIndex].word);
+      } else if (event.key === 'Escape') {
+        suggestOpen = false;
+        suggestIndex = -1;
+        paintSuggestions();
+      }
+    });
+    els.suggest.addEventListener('mousedown', (event) => event.preventDefault());
+    for (const button of document.querySelectorAll('.cols button[data-sort]')) {
+      button.addEventListener('click', () => {
+        const key = button.dataset.sort;
+        const start = key === 'band' || key === 'lastConnection' || key === 'whitelist' ? 'desc' : 'asc';
+        if (sortKey !== key) {
+          sortKey = key;
+          sortDir = start;
+        } else if (sortDir === start) {
+          sortDir = start === 'asc' ? 'desc' : 'asc';
+        } else {
+          sortKey = '';
+          sortDir = 'asc';
+        }
+        writeView();
+        load(false);
+      });
+    }
+    window.addEventListener('popstate', () => {
+      readView();
+      load(false);
+    });
+    els.whitelistMode.addEventListener('change', () => mutateVerified('/api/whitelist-mode', { on: els.whitelistMode.checked }));
+    els.techMode.addEventListener('change', () => {
+      paintTechHeads();
+      writeView();
+      load(false);
+    });
+    els.settingsBtn.addEventListener('click', async () => {
+      if (els.settingsBtn.type !== 'button') return;
+      try {
+        show(els.error, '');
+        const state = await api('/api/logout', { method: 'POST' });
+        session = await api('/api/session');
+        paintSettingsButton(false);
+        setHost(session.routerAddress || els.form.host.value, false);
+        render(state);
+        setSettingsOpen(true);
+      } catch (err) {
+        show(els.error, err.message);
+      }
+    });
+    els.form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const password = els.form.password.value;
+      els.form.password.value = '';
+      await mutate('/api/settings', {
+        routerAddress: els.form.host.value,
+        username: els.form.username.value,
+        password,
+      });
+      session = await api('/api/session');
+      if (session.routerAddress || els.form.host.value) setHost(session.routerAddress || els.form.host.value, session.passwordSet);
+      paintSettingsButton(session.passwordSet);
+      setSettingsOpen(false);
+    });
+
+    boot();
+    // Reconcile-only poll: refresh the read-only device list. Router writes stay on mutate/reconcile actions.
+    setInterval(() => { if (!busy && session.passwordSet) load(true); }, 5000);
+  </script>
+</body>
+</html>

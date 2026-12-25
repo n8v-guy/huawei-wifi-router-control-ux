@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { defaultSortDevices, sortDevices } from './sort.ts';
+import { parseMac } from './types.ts';
+import type { DeviceView } from './view.ts';
+
+function device(partial: Omit<Partial<DeviceView>, 'mac'> & { mac: string; name: string }): DeviceView {
+  return {
+    named: true,
+    ip: '',
+    active: false,
+    lastConnectedAt: null,
+    associatedSeconds: null,
+    band: null,
+    rssi: null,
+    isGuest: false,
+    upRate: 0,
+    downRate: 0,
+    whitelisted: false,
+    thisMachine: false,
+    ...partial,
+    mac: parseMac(partial.mac),
+  };
+}
+
+const devices = [
+  device({
+    mac: 'AA:BB:CC:DD:EE:02',
+    name: 'Phone',
+    ip: '192.168.3.27',
+    lastConnectedAt: '2026-12-24T09:00:00.000Z',
+  }),
+  device({
+    mac: 'AA:BB:CC:DD:EE:01',
+    name: 'Kitchen tablet',
+    ip: '192.168.3.18',
+    active: true,
+    lastConnectedAt: '2026-12-25T18:00:00.000Z',
+    associatedSeconds: 600,
+    band: '5',
+    rssi: -48,
+    upRate: 12,
+    downRate: 40,
+    whitelisted: true,
+  }),
+  device({
+    mac: 'AA:BB:CC:DD:EE:03',
+    name: 'Laptop',
+    whitelisted: true,
+  }),
+];
+
+const now = Date.parse('2026-12-25T18:00:00.000Z');
+
+test('sorts devices by name ascending', () => {
+  assert.deepEqual(
+    sortDevices(devices, 'name', 'asc').map((d) => d.name),
+    ['Kitchen tablet', 'Laptop', 'Phone'],
+  );
+});
+
+test('sorts online bands before disconnected devices', () => {
+  assert.deepEqual(
+    sortDevices(devices, 'band', 'asc').map((d) => d.band || d.mac),
+    ['5', 'AA:BB:CC:DD:EE:02', 'AA:BB:CC:DD:EE:03'],
+  );
+});
+
+test('sorts devices by IP and puts missing IPs last', () => {
+  assert.deepEqual(
+    sortDevices(devices, 'ip', 'asc').map((d) => d.ip || d.mac),
+    ['192.168.3.18', '192.168.3.27', 'AA:BB:CC:DD:EE:03'],
+  );
+});
+
+test('sorts devices by last connection time with unknown times last', () => {
+  assert.deepEqual(
+    sortDevices(devices, 'lastConnection', 'desc', now).map((d) => d.mac),
+    ['AA:BB:CC:DD:EE:01', 'AA:BB:CC:DD:EE:02', 'AA:BB:CC:DD:EE:03'],
+  );
+});
+
+test('sorts connection by duration rather than the displayed age text', () => {
+  const rows = [
+    device({ mac: 'AA:BB:CC:DD:EE:21', name: 'Day', ip: '192.168.3.21', lastConnectedAt: '2026-12-22T18:00:00.000Z', whitelisted: true }),
+    device({ mac: 'AA:BB:CC:DD:EE:22', name: 'Hour', ip: '192.168.3.22', active: true, lastConnectedAt: '2026-12-25T18:00:00.000Z', associatedSeconds: 3600, band: '5', rssi: -70, upRate: 1, downRate: 2, whitelisted: true }),
+    device({ mac: 'AA:BB:CC:DD:EE:23', name: 'Minute', ip: '192.168.3.23', active: true, lastConnectedAt: '2026-12-25T18:00:00.000Z', associatedSeconds: 300, band: '2.4', rssi: -40, upRate: 8, downRate: 20, whitelisted: true }),
+  ];
+  assert.deepEqual(
+    sortDevices(rows, 'lastConnection', 'desc', now).map((d) => d.name),
+    ['Minute', 'Hour', 'Day'],
+  );
+  assert.deepEqual(
+    sortDevices(rows, 'lastConnection', 'asc', now).map((d) => d.name),
+    ['Day', 'Hour', 'Minute'],
+  );
+});
+
+test('sorts tech mode by rssi and puts missing rssi last', () => {
+  const rows = [
+    device({ mac: 'AA:BB:CC:DD:EE:31', name: 'Weak', ip: '192.168.3.31', active: true, rssi: -78, band: '2.4' }),
+    device({ mac: 'AA:BB:CC:DD:EE:32', name: 'Gone', ip: '192.168.3.32' }),
+    device({ mac: 'AA:BB:CC:DD:EE:33', name: 'Strong', ip: '192.168.3.33', active: true, rssi: -41, band: '5' }),
+  ];
+  assert.deepEqual(
+    sortDevices(rows, 'lastConnection', 'desc', now, true).map((d) => d.name),
+    ['Strong', 'Weak', 'Gone'],
+  );
+  assert.deepEqual(
+    sortDevices(rows, 'lastConnection', 'asc', now, true).map((d) => d.name),
+    ['Weak', 'Strong', 'Gone'],
+  );
+});
+
+test('sorts tech mode by combined rate and puts offline devices last', () => {
+  const rows = [
+    device({ mac: 'AA:BB:CC:DD:EE:41', name: 'Idle', ip: '192.168.3.41', active: true, rssi: -50, upRate: 0, downRate: 0, band: '2.4' }),
+    device({ mac: 'AA:BB:CC:DD:EE:42', name: 'Gone', ip: '192.168.3.42' }),
+    device({ mac: 'AA:BB:CC:DD:EE:43', name: 'Busy', ip: '192.168.3.43', active: true, rssi: -55, upRate: 10, downRate: 80, band: '5' }),
+  ];
+  assert.deepEqual(
+    sortDevices(rows, 'band', 'desc', now, true).map((d) => d.name),
+    ['Busy', 'Idle', 'Gone'],
+  );
+  assert.deepEqual(
+    sortDevices(rows, 'band', 'asc', now, true).map((d) => d.name),
+    ['Idle', 'Busy', 'Gone'],
+  );
+});
+
+test('sorts whitelist members first', () => {
+  assert.deepEqual(
+    sortDevices(devices, 'whitelist', 'desc').map((d) => d.mac),
+    ['AA:BB:CC:DD:EE:01', 'AA:BB:CC:DD:EE:03', 'AA:BB:CC:DD:EE:02'],
+  );
+});
+
+test('defaults to online devices shortest connection first, then offline by recency', () => {
+  const rows = [
+    { mac: 'AA:BB:CC:DD:EE:10', active: false, associatedSeconds: null, lastConnectedAt: '2026-12-20T00:00:00.000Z' },
+    { mac: 'AA:BB:CC:DD:EE:11', active: true, associatedSeconds: 30, lastConnectedAt: '2026-12-25T18:00:00.000Z' },
+    { mac: 'AA:BB:CC:DD:EE:12', active: true, associatedSeconds: 60, lastConnectedAt: '2026-12-25T18:00:00.000Z' },
+    { mac: 'AA:BB:CC:DD:EE:13', active: true, associatedSeconds: 10, lastConnectedAt: '2026-12-25T18:00:00.000Z' },
+    { mac: 'AA:BB:CC:DD:EE:14', active: true, associatedSeconds: 90, lastConnectedAt: '2026-12-25T18:00:00.000Z' },
+    { mac: 'AA:BB:CC:DD:EE:16', active: true, associatedSeconds: 20, lastConnectedAt: '2026-12-25T18:00:00.000Z' },
+    { mac: 'AA:BB:CC:DD:EE:15', active: false, associatedSeconds: null, lastConnectedAt: '2026-12-24T00:00:00.000Z' },
+    { mac: 'AA:BB:CC:DD:EE:18', active: false, associatedSeconds: null, lastConnectedAt: null },
+    { mac: 'AA:BB:CC:DD:EE:17', active: false, associatedSeconds: null, lastConnectedAt: '2026-12-24T12:00:00.000Z' },
+  ];
+  assert.deepEqual(
+    defaultSortDevices(rows).map((d) => d.mac),
+    [
+      'AA:BB:CC:DD:EE:13',
+      'AA:BB:CC:DD:EE:16',
+      'AA:BB:CC:DD:EE:11',
+      'AA:BB:CC:DD:EE:12',
+      'AA:BB:CC:DD:EE:14',
+      'AA:BB:CC:DD:EE:17',
+      'AA:BB:CC:DD:EE:15',
+      'AA:BB:CC:DD:EE:10',
+      'AA:BB:CC:DD:EE:18',
+    ],
+  );
+});
