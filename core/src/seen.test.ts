@@ -5,7 +5,7 @@ import { parseMac } from './types.ts';
 
 test('uses now as last connection time while a device is online', () => {
   const at = lastConnectionAt(
-    { mac: parseMac('AA:BB:CC:DD:EE:01'), active: true, lastConnectedAt: '2026-12-20T10:00:00.000Z' },
+    { active: true, lastConnectedAt: '2026-12-20T10:00:00.000Z' },
     new Date('2026-12-25T18:00:00.000Z'),
   );
   assert.equal(at, '2026-12-25T18:00:00.000Z');
@@ -13,7 +13,7 @@ test('uses now as last connection time while a device is online', () => {
 
 test('uses the router AccessRecord time for an offline device', () => {
   const at = lastConnectionAt(
-    { mac: parseMac('AA:BB:CC:DD:EE:02'), active: false, lastConnectedAt: '2026-08-29T17:25:17.000Z' },
+    { active: false, lastConnectedAt: '2026-08-29T17:25:17.000Z' },
     new Date('2026-12-25T18:00:00.000Z'),
   );
   assert.equal(at, '2026-08-29T17:25:17.000Z');

@@ -7,16 +7,12 @@ const devices = [
   {
     mac: parseMac('AA:BB:CC:DD:EE:01'),
     name: 'Kitchen tablet',
-    named: true,
     ip: '192.168.3.18',
-    active: true,
   },
   {
     mac: parseMac('AA:BB:CC:DD:EE:02'),
     name: 'Unknown device',
-    named: false,
     ip: '192.168.3.27',
-    active: false,
   },
 ];
 

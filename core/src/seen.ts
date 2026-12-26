@@ -3,7 +3,6 @@ import type { MacAddress } from './types.ts';
 export type LastSeenStore = Record<MacAddress, string>;
 
 export interface SeenDevice {
-  mac: MacAddress;
   active: boolean;
   lastConnectedAt: string | null; // null iff the router sent no AccessRecord
 }

@@ -7,12 +7,9 @@ import { RouterClient } from './router.ts';
 import { lastConnectionAt, leftoverLastSeen, type LastSeenStore } from './seen.ts';
 import type { BandFilter, FilterEntry, FilterMode, FilterPolicy, MacAddress, RouterDevice } from './types.ts';
 import { deviceName, filterPolicyCode, hasRouterName } from './types.ts';
-import { defaultSortDevices } from './sort.ts';
 import { forgetAction } from './forget.ts';
 import type { DeviceView, StateView } from './view.ts';
 import { ensureSelfWhitelisted, removeFromWhitelist } from './whitelist.ts';
-
-export type { DeviceView, StateView };
 
 function uniqueFilterEntries(filters: BandFilter[], pick: (b: BandFilter) => FilterEntry[]): FilterEntry[] {
   const out: FilterEntry[] = [];
@@ -35,13 +32,13 @@ export type SettingsChange = {
 export class RouterModel {
   config: Config;
   password: string;
-  devices: RouterDevice[] = [];
-  whitelist: FilterEntry[] = [];
-  blacklist: FilterEntry[] = [];
-  filterMode: FilterMode = 'off';
-  thisMachineMACs: Set<MacAddress> = new Set();
   lastUpdated: Date | null = null;
-  safetyNote: string | null = null; // null iff no safety guard changed router state
+  private devices: RouterDevice[] = [];
+  private whitelist: FilterEntry[] = [];
+  private blacklist: FilterEntry[] = [];
+  private filterMode: FilterMode = 'off';
+  private thisMachineMACs: Set<MacAddress> = new Set();
+  private safetyNote: string | null = null; // null iff no safety guard changed router state
 
   private filters: BandFilter[] = [];
   private client: RouterClient | null = null;
@@ -157,11 +154,11 @@ export class RouterModel {
     if (changed) saveLastSeen(this.seen);
   }
 
-  isWhitelisted(mac: MacAddress): boolean {
+  private isWhitelisted(mac: MacAddress): boolean {
     return this.whitelist.some((e) => e.mac === mac);
   }
 
-  isThisMachine(mac: MacAddress): boolean {
+  private isThisMachine(mac: MacAddress): boolean {
     return this.thisMachineMACs.has(mac);
   }
 
@@ -169,13 +166,13 @@ export class RouterModel {
     return this.whitelist.some((e) => this.thisMachineMACs.has(e.mac));
   }
 
-  displayName(d: RouterDevice): string {
+  private displayName(d: RouterDevice): string {
     const local = this.config.localNames[d.mac];
     if (local && local !== '') return local;
     return deviceName(d);
   }
 
-  named(mac: MacAddress, device?: RouterDevice): boolean {
+  private named(mac: MacAddress, device?: RouterDevice): boolean {
     const local = this.config.localNames[mac];
     if (local && local !== '') return true;
     if (device && hasRouterName(device)) return true;
@@ -183,7 +180,7 @@ export class RouterModel {
     return !!listed && listed !== '' && listed !== 'Unknown device';
   }
 
-  filterEntryName(mac: MacAddress): string {
+  private filterEntryName(mac: MacAddress): string {
     const dev = this.devices.find((d) => d.mac === mac);
     return (
       (dev ? this.displayName(dev) : '') ||
@@ -199,11 +196,8 @@ export class RouterModel {
       configured: false,
       routerAddress: this.config.routerAddress,
       username: this.config.username,
-      passwordSet: false,
       whitelistMode: false,
       safetyNote: null,
-      lastUpdated: null,
-      thisMachine: [],
       devices: [],
       suggestions: [],
     };
@@ -253,12 +247,9 @@ export class RouterModel {
       configured: this.configured(),
       routerAddress: this.config.routerAddress,
       username: this.config.username,
-      passwordSet: this.password !== '',
       whitelistMode: this.filterMode === 'whitelist',
       safetyNote: this.safetyNote,
-      lastUpdated: this.lastUpdated ? this.lastUpdated.toISOString() : null,
-      thisMachine: [...this.thisMachineMACs].sort(),
-      devices: defaultSortDevices([...rows.values()]),
+      devices: [...rows.values()],
       suggestions: [],
     };
   }
@@ -270,7 +261,7 @@ export class RouterModel {
       wl = ensureSelfWhitelisted({
         whitelist: wl,
         selfMACs: this.thisMachineMACs,
-        devices: this.devices.map((d) => ({ mac: d.mac, ip: d.ip, name: this.displayName(d) })),
+        devices: this.devices.map((d) => ({ mac: d.mac, name: this.displayName(d) })),
       });
     }
     if (on && wl.length === 0) {

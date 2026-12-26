@@ -6,9 +6,7 @@ export const DEVICE_NAME_MAX = 18;
 export interface FilterableDevice {
   mac: MacAddress;
   name: string;
-  named: boolean;
   ip: string;
-  active: boolean;
 }
 
 export interface DeviceFilter {
