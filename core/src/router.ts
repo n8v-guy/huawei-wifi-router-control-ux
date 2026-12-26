@@ -11,8 +11,6 @@ import {
   type RouterDevice,
 } from './types.ts';
 
-export { RouterError } from './errors.ts';
-
 const encoder = new TextEncoder();
 const REQUEST_TIMEOUT_MS = 6000;
 
@@ -100,15 +98,13 @@ function parseDevice(d: unknown, now: Date): RouterDevice {
     throw new RouterError('The router returned a device without a MAC address.');
   }
   const str = (v: unknown): string => (typeof v === 'string' ? v : '');
-  const interfaceType = str(o['InterfaceType']);
   const deviceId = str(o['ID']);
   return {
     mac: parseMac(o['MACAddress']),
     actualName: str(o['ActualName']),
     hostName: str(o['HostName']),
     ip: str(o['IPAddress']),
-    band: parseBand(interfaceType),
-    interfaceType,
+    band: parseBand(str(o['InterfaceType'])),
     rssi: int(o['rssi']),
     active: o['Active'] === true || o['Active'] === 1 || o['Active'] === '1',
     isGuest: o['IsGuest'] === true,
@@ -143,7 +139,6 @@ function parseBandFilter(d: unknown): BandFilter {
   const band = parseBand(frequencyBand);
   if (band === null) throw new RouterError('The router returned a band filter without FrequencyBand.');
   return {
-    band,
     frequencyBand,
     configKey: frequencyBand === '5GHz' || frequencyBand === '5G' ? 'config5g' : 'config2g',
     id: typeof o['ID'] === 'string' ? o['ID'] : '',

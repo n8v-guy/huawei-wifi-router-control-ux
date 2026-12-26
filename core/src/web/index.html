@@ -20,11 +20,10 @@
       border-bottom: 1px solid;
     }
     main { flex: 1 1 auto; min-height: 0; overflow: auto; max-width: none; margin: 0; padding: 0 16px; }
-    .toolbar, .settings, .note, .error {
+    .note, .error {
       border: 1px solid;
       border-radius: 12px;
     }
-    .toolbar, .settings { padding: 8px 10px; margin-bottom: 12px; }
     header.top {
       display: grid;
       grid-template-columns: var(--cols, max-content max-content max-content max-content max-content) minmax(0, 1fr);
@@ -105,7 +104,6 @@
     body.signed-out .settings form input[name="password"] { width: 18ch; }
     small { font-size: smaller; }
     td.addr-col small { display: block; }
-    .toolbar, .settings form, .row-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     .settings {
       border: 0;
       border-radius: 0;
@@ -134,7 +132,7 @@
       font: inherit;
       cursor: pointer;
     }
-    input, select, button {
+    input, button {
       font: inherit;
       border: 1px solid;
       border-radius: 8px;
@@ -165,9 +163,6 @@
       gap: 8px;
     }
     .seen-text { flex: 0 0 auto; white-space: nowrap; }
-    .forget-slot {
-      flex: 0 0 auto;
-    }
     .cols button {
       border: 0;
       padding: 0;
@@ -274,7 +269,6 @@
   </main>
   <script>
     const els = {
-      chrome: document.getElementById('chrome'),
       title: document.getElementById('title'),
       routerAddress: document.getElementById('routerAddress'),
       summary: document.getElementById('summary'),
@@ -303,14 +297,11 @@
     let nameSuggestions = [];
     let suggestOpen = false;
     let suggestIndex = -1;
+    let paintingRows = false;
 
     function show(el, text) {
       el.textContent = text || '';
       el.classList.toggle('hidden', !text);
-    }
-
-    function fitChrome() {
-      document.documentElement.style.setProperty('--chrome-h', els.chrome.offsetHeight + 'px');
     }
 
     function textWidth(node) {
@@ -335,8 +326,7 @@
       }
       if (cell.classList.contains('whitelist-col')) {
         const box = cell.querySelector('input');
-        const slot = cell.querySelector('.forget-slot');
-        return (box ? box.getBoundingClientRect().width : 0) + (slot ? 8 + slot.getBoundingClientRect().width : 0);
+        return box ? box.getBoundingClientRect().width : 0;
       }
       let width = 0;
       for (const child of cell.children) width = Math.max(width, textWidth(child));
@@ -408,7 +398,6 @@
         const last = rowCells[rowCells.length - 1] === cell;
         cell.style.paddingRight = last || getComputedStyle(cell).display === 'none' ? '0px' : gap + 'px';
       }
-      fitChrome();
     }
 
     function setSettingsOpen(open) {
@@ -545,9 +534,7 @@
     }
 
     function viewParams() {
-      const params = new URLSearchParams(location.search);
-      if (!params.toString() && location.hash.startsWith('#')) return new URLSearchParams(location.hash.slice(1));
-      return params;
+      return new URLSearchParams(location.search);
     }
 
     function paintFilter() {
@@ -575,7 +562,7 @@
       if (techOn()) params.set('tech', '1');
       const next = params.toString();
       const search = next ? '?' + next : '';
-      if (location.search !== search || location.hash) history.replaceState(null, '', location.pathname + search);
+      if (location.search !== search) history.replaceState(null, '', location.pathname + search);
     }
 
     function queryParams() {
@@ -688,109 +675,117 @@
 
     function render(state) {
       const editing = editingName();
-      els.whitelistMode.checked = !!state.whitelistMode;
-      els.whitelistMode.disabled = !state.configured || busy;
-      document.body.classList.toggle('whitelist-off', !state.whitelistMode);
-      if (!state.whitelistMode && sortKey === 'whitelist') {
-        sortKey = '';
-        sortDir = 'asc';
-        writeView();
-      }
-      setRouterAddress(state.routerAddress, state.configured);
-      paintSettingsButton(state.configured);
-      setSignedOut(!state.configured);
-      nameSuggestions = Array.isArray(state.suggestions) ? state.suggestions : [];
-      paintSuggestions();
-      if (!state.configured) {
-        if (!settingsOpen) setSettingsOpen(true);
-        show(els.safetyNote, state.safetyNote);
-        fitColumns();
-        return;
-      }
-      const online = state.devices.filter((d) => d.active).length;
-      els.summary.textContent = online + ' online · ' + state.devices.length + ' total';
-      show(els.safetyNote, state.safetyNote);
-      paintTechHeads();
-      paintSort();
-      els.rows.innerHTML = '';
-      if (state.devices.length === 0) {
-        const tr = document.createElement('tr');
-        tr.innerHTML = '<td colspan="' + (state.whitelistMode ? 6 : 5) + '">No devices match this filter.</td>';
-        els.rows.append(tr);
-        fitColumns();
-        return;
-      }
-      for (const d of state.devices) {
-        const tr = document.createElement('tr');
-        const name = document.createElement('td');
-        const localName = document.createElement('input');
-        localName.type = 'text';
-        localName.className = 'name';
-        localName.placeholder = 'Name';
-        if (state.nameMax) localName.maxLength = state.nameMax;
-        localName.dataset.mac = d.mac;
-        localName.value = d.named ? d.name.slice(0, state.nameMax || d.name.length) : '';
-        localName.setAttribute('aria-label', 'Device name');
-        localName.addEventListener('change', () => mutateVerified('/api/local-name', { mac: d.mac, localName: localName.value }));
-        name.append(localName);
-        const addr = document.createElement('td');
-        addr.className = 'addr-col';
-        addr.innerHTML = '<small></small><small></small>';
-        addr.children[0].textContent = d.ip ? d.ip + (techOn() && d.isGuest ? ' G' : '') : 'No IP';
-        addr.children[1].textContent = d.mac;
-        const seen = document.createElement('td');
-        seen.className = 'seen';
-        const seenLine = document.createElement('div');
-        seenLine.className = 'line';
-        const mark = document.createElement('span');
-        mark.className = d.active ? 'dot on' : 'dot';
-        mark.title = d.active ? 'Online' : 'Disconnected';
-        mark.setAttribute('aria-label', d.active ? 'Online' : 'Disconnected');
-        mark.textContent = d.active ? '●' : '○';
-        const seenText = document.createElement('div');
-        seenText.className = 'seen-text';
-        seenText.textContent = d.active
-          ? (techOn() ? (d.rssi != null ? String(d.rssi) : '') : (d.associatedSeconds != null ? connectedFor(d.associatedSeconds) : ''))
-          : when(d.lastConnectedAt);
-        seenLine.append(mark, seenText);
-        seen.append(seenLine);
-        const bandCell = document.createElement('td');
-        bandCell.className = 'band-col';
-        if (techOn() && d.active) {
-          const rate = document.createElement('small');
-          rate.className = 'band';
-          rate.textContent = formatRate(d.upRate) + '/' + formatRate(d.downRate);
-          bandCell.append(rate);
-        } else if (d.band) {
-          const band = document.createElement('small');
-          band.className = 'band';
-          band.textContent = d.band === '2.4' ? '2.4G' : d.band === '5' ? '5GHz' : d.band;
-          bandCell.append(band);
-        } else if (!d.active && !d.thisMachine) {
-          const forget = document.createElement('button');
-          forget.type = 'button';
-          forget.className = 'forget';
-          forget.textContent = 'Forget';
-          forget.disabled = busy;
-          forget.addEventListener('click', () => mutateVerified('/api/forget', { mac: d.mac }));
-          bandCell.append(forget);
+      paintingRows = true;
+      try {
+        els.whitelistMode.checked = !!state.whitelistMode;
+        els.whitelistMode.disabled = !state.configured || busy;
+        document.body.classList.toggle('whitelist-off', !state.whitelistMode);
+        if (!state.whitelistMode && sortKey === 'whitelist') {
+          sortKey = '';
+          sortDir = 'asc';
+          writeView();
         }
-        const listed = document.createElement('td');
-        listed.className = 'whitelist-col';
-        const allow = document.createElement('input');
-        allow.type = 'checkbox';
-        allow.checked = d.whitelisted;
-        allow.disabled = busy || (d.thisMachine && d.whitelisted && state.whitelistMode);
-        allow.setAttribute('aria-label', 'Whitelist');
-        allow.addEventListener('change', () => mutateVerified('/api/whitelist', { mac: d.mac, whitelisted: allow.checked }));
-        listed.append(allow);
-        const fill = document.createElement('td');
-        fill.className = 'fill-col';
-        tr.append(name, seen, bandCell, addr, listed, fill);
-        els.rows.append(tr);
+        setRouterAddress(state.routerAddress, state.configured);
+        paintSettingsButton(state.configured);
+        setSignedOut(!state.configured);
+        nameSuggestions = Array.isArray(state.suggestions) ? state.suggestions : [];
+        paintSuggestions();
+        if (!state.configured) {
+          if (!settingsOpen) setSettingsOpen(true);
+          show(els.safetyNote, state.safetyNote);
+          fitColumns();
+          return;
+        }
+        const online = state.devices.filter((d) => d.active).length;
+        els.summary.textContent = online + ' online · ' + state.devices.length + ' total';
+        show(els.safetyNote, state.safetyNote);
+        paintTechHeads();
+        paintSort();
+        els.rows.innerHTML = '';
+        if (state.devices.length === 0) {
+          const tr = document.createElement('tr');
+          tr.innerHTML = '<td colspan="' + (state.whitelistMode ? 6 : 5) + '">No devices match this filter.</td>';
+          els.rows.append(tr);
+          fitColumns();
+          return;
+        }
+        for (const d of state.devices) {
+          const tr = document.createElement('tr');
+          const name = document.createElement('td');
+          const localName = document.createElement('input');
+          localName.type = 'text';
+          localName.className = 'name';
+          localName.placeholder = 'Name';
+          if (state.nameMax) localName.maxLength = state.nameMax;
+          localName.dataset.mac = d.mac;
+          localName.value = d.named ? d.name.slice(0, state.nameMax || d.name.length) : '';
+          localName.setAttribute('aria-label', 'Device name');
+          localName.addEventListener('change', (event) => {
+            if (paintingRows || !event.target.isConnected) return;
+            mutateVerified('/api/local-name', { mac: d.mac, localName: localName.value });
+          });
+          name.append(localName);
+          const addr = document.createElement('td');
+          addr.className = 'addr-col';
+          addr.innerHTML = '<small></small><small></small>';
+          addr.children[0].textContent = d.ip ? d.ip + (techOn() && d.isGuest ? ' G' : '') : 'No IP';
+          addr.children[1].textContent = d.mac;
+          const seen = document.createElement('td');
+          seen.className = 'seen';
+          const seenLine = document.createElement('div');
+          seenLine.className = 'line';
+          const mark = document.createElement('span');
+          mark.className = d.active ? 'dot on' : 'dot';
+          mark.title = d.active ? 'Online' : 'Disconnected';
+          mark.setAttribute('aria-label', d.active ? 'Online' : 'Disconnected');
+          mark.textContent = d.active ? '●' : '○';
+          const seenText = document.createElement('div');
+          seenText.className = 'seen-text';
+          seenText.textContent = d.active
+            ? (techOn() ? (d.rssi != null ? String(d.rssi) : '') : (d.associatedSeconds != null ? connectedFor(d.associatedSeconds) : ''))
+            : when(d.lastConnectedAt);
+          seenLine.append(mark, seenText);
+          seen.append(seenLine);
+          const bandCell = document.createElement('td');
+          bandCell.className = 'band-col';
+          if (techOn() && d.active) {
+            const rate = document.createElement('small');
+            rate.className = 'band';
+            rate.textContent = formatRate(d.upRate) + '/' + formatRate(d.downRate);
+            bandCell.append(rate);
+          } else if (d.band) {
+            const band = document.createElement('small');
+            band.className = 'band';
+            band.textContent = d.band === '2.4' ? '2.4G' : d.band === '5' ? '5GHz' : d.band;
+            bandCell.append(band);
+          } else if (!d.active && !d.thisMachine) {
+            const forget = document.createElement('button');
+            forget.type = 'button';
+            forget.className = 'forget';
+            forget.textContent = 'Forget';
+            forget.disabled = busy;
+            forget.addEventListener('click', () => mutateVerified('/api/forget', { mac: d.mac }));
+            bandCell.append(forget);
+          }
+          const listed = document.createElement('td');
+          listed.className = 'whitelist-col';
+          const allow = document.createElement('input');
+          allow.type = 'checkbox';
+          allow.checked = d.whitelisted;
+          allow.disabled = busy || (d.thisMachine && d.whitelisted && state.whitelistMode);
+          allow.setAttribute('aria-label', 'Whitelist');
+          allow.addEventListener('change', () => mutateVerified('/api/whitelist', { mac: d.mac, whitelisted: allow.checked }));
+          listed.append(allow);
+          const fill = document.createElement('td');
+          fill.className = 'fill-col';
+          tr.append(name, seen, bandCell, addr, listed, fill);
+          els.rows.append(tr);
+        }
+        restoreEditingName(editing);
+        fitColumns();
+      } finally {
+        paintingRows = false;
       }
-      restoreEditingName(editing);
-      fitColumns();
     }
 
     async function load(refresh) {
@@ -801,10 +796,8 @@
         render(state);
         if (state.routerAddress) els.form.routerAddress.value = state.routerAddress;
         if (state.username) els.form.username.value = state.username;
-        fitChrome();
       } catch (err) {
         show(els.error, err.message);
-        fitChrome();
       }
     }
 
@@ -905,14 +898,13 @@
       if (session.routerAddress) setRouterAddress(session.routerAddress, session.passwordSet);
       if (session.username) els.form.username.value = session.username;
       paintSettingsButton(session.passwordSet);
-      fitChrome();
       readView();
       writeView();
       await load(true);
     }
 
     els.title.addEventListener('click', () => setSettingsOpen(!settingsOpen));
-    window.addEventListener('resize', () => { fitColumns(); fitChrome(); });
+    window.addEventListener('resize', () => { fitColumns(); });
     window.addEventListener('blur', notePageLostFocus);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') notePageLostFocus();
@@ -1014,7 +1006,7 @@
     });
 
     function pollDeviceList() {
-      if (!busy && session.passwordSet) load(true);
+      if (!busy && session.passwordSet && !editingName()) load(true);
     }
 
     boot();

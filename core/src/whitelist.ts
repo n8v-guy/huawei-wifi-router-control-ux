@@ -3,7 +3,6 @@ import type { FilterEntry, MacAddress } from './types.ts';
 
 export interface NamedDevice {
   mac: MacAddress;
-  ip: string;
   name: string;
 }
 

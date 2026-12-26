@@ -13,7 +13,6 @@ export interface FilterEntry {
 }
 
 export interface BandFilter {
-  band: Band;
   frequencyBand: string;
   configKey: 'config2g' | 'config5g';
   id: string;
@@ -29,7 +28,6 @@ export interface RouterDevice {
   hostName: string;
   ip: string;
   band: Band | null;
-  interfaceType: string;
   rssi: number | null; // null iff the router omitted rssi
   active: boolean;
   isGuest: boolean;

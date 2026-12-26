@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { RouterError } from './errors.ts';
 import { parseJsonObject } from './json.ts';
 import { parseMac } from './types.ts';
 import type { LastSeenStore } from './seen.ts';

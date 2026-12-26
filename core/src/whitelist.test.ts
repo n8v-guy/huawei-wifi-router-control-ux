@@ -10,7 +10,7 @@ test('adds this machine to the whitelist using the MAC resolved from its LAN IP'
   const next = ensureSelfWhitelisted({
     whitelist: [{ mac: kitchen, name: 'Kitchen tablet' }],
     selfMACs: new Set([laptop]),
-    devices: [{ mac: laptop, ip: '192.168.3.57', name: 'MacBook' }],
+    devices: [{ mac: laptop, name: 'MacBook' }],
   });
   assert.deepEqual(next, [
     { mac: kitchen, name: 'Kitchen tablet' },
