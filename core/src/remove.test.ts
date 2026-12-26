@@ -37,7 +37,7 @@ test('allows forgetting an offline device that is not this machine', () => {
     assertRemovable({
       active: false,
       thisMachine: false,
-      hostId: 'InternetGatewayDevice.LANDevice.1.Hosts.Host.21.',
+      deviceId: 'InternetGatewayDevice.LANDevice.1.Hosts.Host.21.',
     }),
   );
 });
@@ -48,7 +48,7 @@ test('refuses to forget a device that is still online', () => {
       assertRemovable({
         active: true,
         thisMachine: false,
-        hostId: 'InternetGatewayDevice.LANDevice.1.Hosts.Host.4.',
+        deviceId: 'InternetGatewayDevice.LANDevice.1.Hosts.Host.4.',
       }),
     /offline/i,
   );
@@ -60,20 +60,20 @@ test('refuses to forget this machine', () => {
       assertRemovable({
         active: false,
         thisMachine: true,
-        hostId: 'InternetGatewayDevice.LANDevice.1.Hosts.Host.2.',
+        deviceId: 'InternetGatewayDevice.LANDevice.1.Hosts.Host.2.',
       }),
     /this machine/i,
   );
 });
 
-test('refuses to forget a device when the router did not give a host id', () => {
+test('refuses to forget a device when the router did not give a device id', () => {
   assert.throws(
     () =>
       assertRemovable({
         active: false,
         thisMachine: false,
-        hostId: '',
+        deviceId: null,
       }),
-    /host id/i,
+    /device id/i,
   );
 });

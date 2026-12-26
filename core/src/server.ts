@@ -4,10 +4,19 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config.ts';
-import { clearPasswordCookieHeader, passwordCookieHeader, passwordForRequest, readPasswordCookie } from './cookie.ts';
+import {
+  clearPasswordCookieHeader,
+  clearUnlockCookieHeader,
+  passwordCookieHeader,
+  passwordForRequest,
+  readPasswordCookie,
+  readUnlockCookie,
+  unlockCookieHeader,
+} from './cookie.ts';
 import { isAuthFailure, RouterError } from './errors.ts';
 import { DEVICE_NAME_MAX, filterDevices, nameWordSuggestions } from './filter.ts';
-import { defaultSortDevices, parseSortDir, parseSortKey, sortDevices } from './sort.ts';
+import { parseJsonObject } from './json.ts';
+import { defaultSortDevices, parseDeviceListView, parseSortRequest, sortDevices } from './sort.ts';
 import { RouterModel } from './model.ts';
 import { parseMac } from './types.ts';
 import {
@@ -22,6 +31,7 @@ import {
   type AssertionInput,
   type RegistrationInput,
 } from './webauthn.ts';
+import { UnlockSession } from './unlock.ts';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT || 8787);
@@ -30,6 +40,7 @@ const ORIGIN = `http://localhost:${PORT}`;
 const page = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'web', 'index.html'));
 
 const model = new RouterModel(loadConfig(), '');
+const unlockSession = new UnlockSession();
 let blockedPassword = '';
 let blockedMessage = '';
 let blockedUntil = 0;
@@ -57,17 +68,10 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   if (chunks.length === 0) return {};
   const raw = Buffer.concat(chunks).toString('utf8');
   if (raw.trim() === '') return {};
-  const parsed = JSON.parse(raw) as unknown;
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new RouterError('Expected a JSON object.');
-  }
-  return parsed as Record<string, unknown>;
+  return parseJsonObject(raw, 'Expected a JSON object.');
 }
 
 function queryText(url: URL): { text: string } {
-  if (url.searchParams.has('status') || url.searchParams.has('named') || url.searchParams.has('presence')) {
-    throw new RouterError('Unknown filter query.');
-  }
   return { text: url.searchParams.get('q') ?? '' };
 }
 
@@ -81,7 +85,16 @@ function authorize(req: IncomingMessage, submitted = ''): void {
   model.setPassword(password);
 }
 
-function requireFreshVerification(req: IncomingMessage, body: Record<string, unknown>): void {
+function grantUnlock(): Record<string, string> {
+  return { 'Set-Cookie': unlockCookieHeader(unlockSession.unlock()) };
+}
+
+function lockUnlock(): Record<string, string> {
+  unlockSession.lock();
+  return { 'Set-Cookie': clearUnlockCookieHeader() };
+}
+
+function requireFreshVerification(req: IncomingMessage, body: Record<string, unknown>): Record<string, string> {
   authorize(req);
   const credential = loadCredential();
   if (!credential) {
@@ -92,12 +105,16 @@ function requireFreshVerification(req: IncomingMessage, body: Record<string, unk
     const challenge = challengeFromClientData(registration.clientDataJSON);
     if (!takeChallenge(challenge, 'register')) throw new RouterError('The unlock challenge did not match.');
     saveCredential(readRegistration({ registration, challenge, origin: ORIGIN, rpId: RP_ID }));
-    return;
+    return grantUnlock();
+  }
+  if (body.assertion === undefined && unlockSession.allows(readUnlockCookie(req.headers.cookie))) {
+    return {};
   }
   const assertion = readAssertion(body.assertion);
   const challenge = challengeFromClientData(assertion.clientDataJSON);
   if (!takeChallenge(challenge, 'mutate')) throw new RouterError('Touch ID or Face ID user verification is required.');
   saveCredential(verifyAssertion({ assertion, credential, challenge, origin: ORIGIN, rpId: RP_ID }));
+  return grantUnlock();
 }
 
 function readAssertion(value: unknown): AssertionInput {
@@ -169,12 +186,11 @@ async function state(url: URL, refresh: boolean): Promise<unknown> {
   }
   const snap = model.snapshot();
   const filtered = filterDevices(snap.devices, queryText(url));
-  const key = parseSortKey(url.searchParams.get('sort'));
-  const dir = parseSortDir(url.searchParams.get('dir'));
-  const tech = url.searchParams.get('tech') === '1';
+  const view = parseDeviceListView(url.searchParams.get('tech'));
+  const request = parseSortRequest(view, url.searchParams.get('sort'), url.searchParams.get('dir'));
   return {
     ...snap,
-    devices: key ? sortDevices(filtered, key, dir, Date.now(), tech) : defaultSortDevices(filtered),
+    devices: request ? sortDevices(filtered, request) : defaultSortDevices(filtered),
     suggestions: nameWordSuggestions(snap.devices.filter((device) => device.named).map((device) => device.name)),
     nameMax: DEVICE_NAME_MAX,
   };
@@ -250,10 +266,14 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     });
     return;
   }
+  if (req.method === 'POST' && url.pathname === '/api/webauthn/lock') {
+    send(res, 200, { locked: true }, 'application/json; charset=utf-8', lockUnlock());
+    return;
+  }
   if (req.method === 'GET' && url.pathname === '/api/state') {
     const password = requestPassword(req);
     if (password === '') {
-      send(res, 200, model.unsignedSnapshot());
+      send(res, 200, model.signedOutSnapshot());
       return;
     }
     authorize(req);
@@ -269,16 +289,17 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (req.method === 'POST' && url.pathname === '/api/logout') {
     model.setPassword('');
     await model.close();
-    send(res, 200, model.unsignedSnapshot(), 'application/json; charset=utf-8', {
-      'Set-Cookie': clearPasswordCookieHeader(),
+    send(res, 200, model.signedOutSnapshot(), 'application/json; charset=utf-8', {
+      'Set-Cookie': [clearPasswordCookieHeader(), clearUnlockCookieHeader()],
     });
+    unlockSession.lock();
     return;
   }
   if (req.method === 'POST' && url.pathname === '/api/settings') {
     const body = await readJson(req);
     const password = typeof body.password === 'string' ? body.password : '';
     authorize(req, password);
-    const routerAddress = typeof body.routerAddress === 'string' ? body.routerAddress : typeof body.host === 'string' ? body.host : '';
+    const routerAddress = typeof body.routerAddress === 'string' ? body.routerAddress : '';
     const username = typeof body.username === 'string' ? body.username : model.config.username;
     if (routerAddress.trim() === '') throw new RouterError('Give a router address.');
     model.applySettings({ routerAddress, username, password: model.password });
@@ -297,38 +318,38 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (req.method === 'POST' && url.pathname === '/api/whitelist-mode') {
     const body = await readJson(req);
     if (typeof body.on !== 'boolean') throw new RouterError('Send { "on": true } or { "on": false }.');
-    requireFreshVerification(req, body);
+    const extra = requireFreshVerification(req, body);
     await refreshRouter(true);
     await model.setWhitelistMode(body.on);
-    send(res, 200, await state(url, false));
+    send(res, 200, await state(url, false), 'application/json; charset=utf-8', extra);
     return;
   }
   if (req.method === 'POST' && url.pathname === '/api/whitelist') {
     const body = await readJson(req);
     const mac = parseMac(typeof body.mac === 'string' ? body.mac : '');
     if (typeof body.whitelisted !== 'boolean') throw new RouterError('Send whitelisted true or false.');
-    requireFreshVerification(req, body);
+    const extra = requireFreshVerification(req, body);
     await refreshRouter(true);
     await model.setWhitelisted(mac, body.whitelisted);
-    send(res, 200, await state(url, false));
+    send(res, 200, await state(url, false), 'application/json; charset=utf-8', extra);
     return;
   }
   if (req.method === 'POST' && url.pathname === '/api/forget') {
     const body = await readJson(req);
     const mac = parseMac(typeof body.mac === 'string' ? body.mac : '');
-    requireFreshVerification(req, body);
+    const extra = requireFreshVerification(req, body);
     await refreshRouter(true);
     await model.forgetDevice(mac);
-    send(res, 200, await state(url, false));
+    send(res, 200, await state(url, false), 'application/json; charset=utf-8', extra);
     return;
   }
   if (req.method === 'POST' && url.pathname === '/api/local-name') {
     const body = await readJson(req);
     const mac = parseMac(typeof body.mac === 'string' ? body.mac : '');
-    if (typeof body.name !== 'string') throw new RouterError('Send a device name.');
-    requireFreshVerification(req, body);
-    model.setLocalName(mac, body.name.trim());
-    send(res, 200, await state(url, false));
+    if (typeof body.localName !== 'string') throw new RouterError('Send a local name.');
+    const extra = requireFreshVerification(req, body);
+    model.setLocalName(mac, body.localName.trim());
+    send(res, 200, await state(url, false), 'application/json; charset=utf-8', extra);
     return;
   }
   send(res, 404, { error: 'Not found' });
@@ -355,7 +376,10 @@ server.listen(PORT, HOST, () => {
 const loopback6 = createServer((req, res) => {
   server.emit('request', req, res);
 });
-loopback6.on('error', () => undefined);
+loopback6.on('error', (error) => {
+  console.error(error);
+  process.exit(1);
+});
 loopback6.listen(PORT, '::1');
 
 async function shutdown(): Promise<void> {

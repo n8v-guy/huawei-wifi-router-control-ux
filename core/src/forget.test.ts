@@ -2,41 +2,41 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { forgetAction } from './forget.ts';
 
-test('forgets an offline host that the router still lists', () => {
+test('forgets an offline device that the router still lists', () => {
   assert.equal(
     forgetAction({
-      inHostList: true,
+      inDeviceList: true,
       inWhitelist: true,
       active: false,
       thisMachine: false,
-      hostId: 'InternetGatewayDevice.LANDevice.1.Hosts.Host.21.',
+      deviceId: 'InternetGatewayDevice.LANDevice.1.Hosts.Host.21.',
     }),
-    'delete-host',
+    'delete-device',
   );
 });
 
-test('forgets a whitelist leftover that the router no longer lists as a host', () => {
+test('forgets a whitelist leftover that the router no longer lists as a device', () => {
   assert.equal(
     forgetAction({
-      inHostList: false,
+      inDeviceList: false,
       inWhitelist: true,
       active: false,
       thisMachine: false,
-      hostId: '',
+      deviceId: null,
     }),
     'drop-whitelist',
   );
 });
 
-test('refuses to forget a device that is neither a host nor a whitelist entry', () => {
+test('refuses to forget a device that is neither listed nor whitelisted', () => {
   assert.throws(
     () =>
       forgetAction({
-        inHostList: false,
+        inDeviceList: false,
         inWhitelist: false,
         active: false,
         thisMachine: false,
-        hostId: '',
+        deviceId: null,
       }),
     /not in the router/i,
   );

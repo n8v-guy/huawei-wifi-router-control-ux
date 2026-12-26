@@ -53,7 +53,7 @@
       font-weight: 650;
       cursor: pointer;
     }
-    header .title .host { font-weight: 500; }
+    header .title .router-address { font-weight: 500; }
     #summary { display: block; overflow: hidden; text-overflow: ellipsis; }
     .suggest {
       position: absolute;
@@ -100,7 +100,7 @@
     }
     body.signed-out .settings form .joint { display: contents; }
     body.signed-out .settings form input { width: auto; }
-    body.signed-out .settings form input[name="host"] { width: 15ch; }
+    body.signed-out .settings form input[name="routerAddress"] { width: 15ch; }
     body.signed-out .settings form input[name="username"] { width: 12ch; }
     body.signed-out .settings form input[name="password"] { width: 18ch; }
     small { font-size: smaller; }
@@ -158,7 +158,7 @@
       font-weight: 650;
       white-space: nowrap;
     }
-    body.allow-off .cols .allow-col button, body.allow-off td.allow-col, body.allow-off col.check-col { display: none; }
+    body.whitelist-off .cols .whitelist-col button, body.whitelist-off td.whitelist-col, body.whitelist-off col.check-col { display: none; }
     .line {
       display: flex;
       align-items: center;
@@ -214,18 +214,18 @@
   <div class="chrome" id="chrome">
     <header class="top">
       <div class="name-col">
-        <button type="button" class="title" id="title" aria-expanded="false" aria-controls="settings">Router<small class="host hidden" id="host"></small></button>
+        <button type="button" class="title" id="title" aria-expanded="false" aria-controls="settings">Router<small class="router-address hidden" id="routerAddress"></small></button>
       </div>
       <div class="joint">
-        <input type="search" id="q" maxlength="18" placeholder="Filter by name" aria-label="Filter devices" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false">
+        <input type="search" id="q" placeholder="Filter by name" aria-label="Filter devices" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false">
         <div class="suggest hidden" id="suggest" role="listbox"></div>
       </div>
       <div>
         <small id="summary">Loading…</small>
       </div>
-      <div class="allow-col">
+      <div class="whitelist-col">
         <div class="switches">
-          <label class="switch"><input type="checkbox" id="whitelistMode"> Limit</label>
+          <label class="switch"><input type="checkbox" id="whitelistMode"> Whitelist</label>
           <label class="switch"><input type="checkbox" id="techMode"> Tech</label>
         </div>
       </div>
@@ -233,7 +233,7 @@
     <section class="settings hidden" id="settings">
       <form id="settingsForm">
         <div>
-          <input name="host" placeholder="192.168.3.1" aria-label="Router address">
+          <input name="routerAddress" placeholder="192.168.3.1" aria-label="Router address">
         </div>
         <div class="joint">
           <input name="username" placeholder="admin" aria-label="User name">
@@ -251,13 +251,13 @@
       <div><button type="button" data-sort="lastConnection" id="connectionHead">Connection</button></div>
       <div class="band-col"><button type="button" data-sort="band" id="bandHead">Band</button></div>
       <div><button type="button" data-sort="ip">Address</button></div>
-      <div class="allow-col"><button type="button" data-sort="whitelist">Allow</button></div>
+      <div class="whitelist-col"><button type="button" data-sort="whitelist">Whitelist</button></div>
       <div class="fill-col"></div>
     </div>
   </div>
   <main>
     <div class="error hidden" id="error"></div>
-    <div class="note hidden" id="note"></div>
+    <div class="note hidden" id="safetyNote"></div>
     <p class="setup hidden" id="setup">Set the router address and password to load devices.</p>
 
     <table>
@@ -276,12 +276,12 @@
     const els = {
       chrome: document.getElementById('chrome'),
       title: document.getElementById('title'),
-      host: document.getElementById('host'),
+      routerAddress: document.getElementById('routerAddress'),
       summary: document.getElementById('summary'),
       suggest: document.getElementById('suggest'),
       setup: document.getElementById('setup'),
       error: document.getElementById('error'),
-      note: document.getElementById('note'),
+      safetyNote: document.getElementById('safetyNote'),
       rows: document.getElementById('rows'),
       q: document.getElementById('q'),
       whitelistMode: document.getElementById('whitelistMode'),
@@ -298,6 +298,8 @@
     let sortDir = 'asc';
     let session = { passwordSet: false, enrolled: false };
     let platformReady = false;
+    let heldVerification = false;
+    let prompting = false;
     let nameSuggestions = [];
     let suggestOpen = false;
     let suggestIndex = -1;
@@ -331,7 +333,7 @@
         const forget = cell.querySelector('button');
         return Math.max(band ? band.getBoundingClientRect().width : 0, forget ? forget.getBoundingClientRect().width : 0);
       }
-      if (cell.classList.contains('allow-col')) {
+      if (cell.classList.contains('whitelist-col')) {
         const box = cell.querySelector('input');
         const slot = cell.querySelector('.forget-slot');
         return (box ? box.getBoundingClientRect().width : 0) + (slot ? 8 + slot.getBoundingClientRect().width : 0);
@@ -416,11 +418,11 @@
       fitColumns();
     }
 
-    function setHost(host, connected) {
-      if (host) els.form.host.value = host;
-      const show = !!connected && !!host;
-      els.host.textContent = show ? host : '';
-      els.host.classList.toggle('hidden', !show);
+    function setRouterAddress(routerAddress, connected) {
+      if (routerAddress) els.form.routerAddress.value = routerAddress;
+      const show = !!connected && !!routerAddress;
+      els.routerAddress.textContent = show ? routerAddress : '';
+      els.routerAddress.classList.toggle('hidden', !show);
     }
 
     function visibleSuggestions() {
@@ -472,7 +474,7 @@
         els.rows.innerHTML = '';
         nameSuggestions = [];
         paintSuggestions();
-        setHost(els.form.host.value, false);
+        setRouterAddress(els.form.routerAddress.value, false);
         setSettingsOpen(true);
       }
     }
@@ -513,13 +515,34 @@
       return String(n);
     }
 
+    function connectionSortKey() {
+      return techOn() ? 'rssi' : 'lastConnection';
+    }
+
+    function bandSortKey() {
+      return techOn() ? 'rate' : 'band';
+    }
+
+    function sortKeys() {
+      return techOn()
+        ? ['name', 'rssi', 'rate', 'ip', 'whitelist']
+        : ['name', 'band', 'ip', 'lastConnection', 'whitelist'];
+    }
+
+    function remapSortKey(nextTech) {
+      if (nextTech && sortKey === 'lastConnection') sortKey = 'rssi';
+      else if (nextTech && sortKey === 'band') sortKey = 'rate';
+      else if (!nextTech && sortKey === 'rssi') sortKey = 'lastConnection';
+      else if (!nextTech && sortKey === 'rate') sortKey = 'band';
+    }
+
     function paintTechHeads() {
       const tech = techOn();
       els.connectionHead.textContent = tech ? 'RSSI' : 'Connection';
       els.bandHead.textContent = tech ? 'Rate' : 'Band';
+      els.connectionHead.dataset.sort = connectionSortKey();
+      els.bandHead.dataset.sort = bandSortKey();
     }
-
-    const sortKeys = ['name', 'band', 'ip', 'lastConnection', 'whitelist'];
 
     function viewParams() {
       const params = new URLSearchParams(location.search);
@@ -535,10 +558,10 @@
       const params = viewParams();
       els.q.value = params.get('q') || '';
       paintFilter();
-      const sort = params.get('sort') || '';
-      sortKey = sortKeys.includes(sort) ? sort : '';
-      sortDir = params.get('dir') === 'asc' ? 'asc' : params.get('dir') === 'desc' ? 'desc' : 'asc';
       els.techMode.checked = params.get('tech') === '1';
+      const sort = params.get('sort') || '';
+      sortKey = sortKeys().includes(sort) ? sort : '';
+      sortDir = params.get('dir') === 'asc' ? 'asc' : params.get('dir') === 'desc' ? 'desc' : 'asc';
       paintTechHeads();
     }
 
@@ -667,26 +690,26 @@
       const editing = editingName();
       els.whitelistMode.checked = !!state.whitelistMode;
       els.whitelistMode.disabled = !state.configured || busy;
-      document.body.classList.toggle('allow-off', !state.whitelistMode);
+      document.body.classList.toggle('whitelist-off', !state.whitelistMode);
       if (!state.whitelistMode && sortKey === 'whitelist') {
         sortKey = '';
         sortDir = 'asc';
         writeView();
       }
-      setHost(state.routerAddress, state.configured);
+      setRouterAddress(state.routerAddress, state.configured);
       paintSettingsButton(state.configured);
       setSignedOut(!state.configured);
       nameSuggestions = Array.isArray(state.suggestions) ? state.suggestions : [];
       paintSuggestions();
       if (!state.configured) {
         if (!settingsOpen) setSettingsOpen(true);
-        show(els.note, state.note);
+        show(els.safetyNote, state.safetyNote);
         fitColumns();
         return;
       }
       const online = state.devices.filter((d) => d.active).length;
       els.summary.textContent = online + ' online · ' + state.devices.length + ' total';
-      show(els.note, state.note);
+      show(els.safetyNote, state.safetyNote);
       paintTechHeads();
       paintSort();
       els.rows.innerHTML = '';
@@ -700,16 +723,16 @@
       for (const d of state.devices) {
         const tr = document.createElement('tr');
         const name = document.createElement('td');
-        const label = document.createElement('input');
-        label.type = 'text';
-        label.className = 'name';
-        label.placeholder = 'Name';
-        label.maxLength = state.nameMax || 18;
-        label.dataset.mac = d.mac;
-        label.value = d.named ? d.name.slice(0, 18) : '';
-        label.setAttribute('aria-label', 'Device name');
-        label.addEventListener('change', () => mutateVerified('/api/local-name', { mac: d.mac, name: label.value }));
-        name.append(label);
+        const localName = document.createElement('input');
+        localName.type = 'text';
+        localName.className = 'name';
+        localName.placeholder = 'Name';
+        if (state.nameMax) localName.maxLength = state.nameMax;
+        localName.dataset.mac = d.mac;
+        localName.value = d.named ? d.name.slice(0, state.nameMax || d.name.length) : '';
+        localName.setAttribute('aria-label', 'Device name');
+        localName.addEventListener('change', () => mutateVerified('/api/local-name', { mac: d.mac, localName: localName.value }));
+        name.append(localName);
         const addr = document.createElement('td');
         addr.className = 'addr-col';
         addr.innerHTML = '<small></small><small></small>';
@@ -753,12 +776,12 @@
           bandCell.append(forget);
         }
         const listed = document.createElement('td');
-        listed.className = 'allow-col';
+        listed.className = 'whitelist-col';
         const allow = document.createElement('input');
         allow.type = 'checkbox';
         allow.checked = d.whitelisted;
         allow.disabled = busy || (d.thisMachine && d.whitelisted && state.whitelistMode);
-        allow.setAttribute('aria-label', 'Allow');
+        allow.setAttribute('aria-label', 'Whitelist');
         allow.addEventListener('change', () => mutateVerified('/api/whitelist', { mac: d.mac, whitelisted: allow.checked }));
         listed.append(allow);
         const fill = document.createElement('td');
@@ -776,13 +799,45 @@
         const state = await api(path);
         show(els.error, '');
         render(state);
-        if (state.routerAddress) els.form.host.value = state.routerAddress;
+        if (state.routerAddress) els.form.routerAddress.value = state.routerAddress;
         if (state.username) els.form.username.value = state.username;
         fitChrome();
       } catch (err) {
         show(els.error, err.message);
         fitChrome();
       }
+    }
+
+    function pageHasFocus() {
+      return document.hasFocus() && document.visibilityState === 'visible';
+    }
+
+    async function lockVerification() {
+      heldVerification = false;
+      try {
+        await api('/api/webauthn/lock', { method: 'POST' });
+      } catch {
+        // The next modifying operation will ask for verification again.
+      }
+    }
+
+    function notePageLostFocus() {
+      if (prompting || busy || !heldVerification) return;
+      void lockVerification();
+    }
+
+    async function waitForPageFocus() {
+      if (pageHasFocus()) return true;
+      return await new Promise((resolve) => {
+        const finish = () => {
+          window.removeEventListener('focus', finish);
+          document.removeEventListener('visibilitychange', finish);
+          resolve(pageHasFocus());
+        };
+        window.addEventListener('focus', finish);
+        document.addEventListener('visibilitychange', finish);
+        setTimeout(finish, 1000);
+      });
     }
 
     async function mutate(path, body) {
@@ -795,9 +850,11 @@
         });
         show(els.error, '');
         render(state);
+        return true;
       } catch (err) {
         show(els.error, err.message);
         await load(false);
+        return false;
       } finally {
         busy = false;
         els.whitelistMode.disabled = false;
@@ -808,12 +865,34 @@
       try {
         session = await api('/api/session');
         if (platformReady) {
-          if (!session.enrolled) body.registration = await createPlatformRegistration();
-          else body.assertion = await assertPlatform('mutate');
+          if (!session.enrolled) {
+            prompting = true;
+            try {
+              body.registration = await createPlatformRegistration();
+            } finally {
+              prompting = false;
+            }
+          } else if (!heldVerification) {
+            prompting = true;
+            try {
+              body.assertion = await assertPlatform('mutate');
+            } finally {
+              prompting = false;
+            }
+          }
         }
-        await mutate(path, body);
+        const ok = await mutate(path, body);
         session = await api('/api/session');
+        if (!ok) {
+          heldVerification = false;
+          return;
+        }
+        if (platformReady) {
+          heldVerification = await waitForPageFocus();
+          if (!heldVerification) await lockVerification();
+        }
       } catch (err) {
+        heldVerification = false;
         show(els.error, err.message);
         await load(false);
       }
@@ -821,8 +900,9 @@
 
     async function boot() {
       platformReady = await platformAvailable();
+      await lockVerification();
       session = await api('/api/session');
-      if (session.routerAddress) setHost(session.routerAddress, session.passwordSet);
+      if (session.routerAddress) setRouterAddress(session.routerAddress, session.passwordSet);
       if (session.username) els.form.username.value = session.username;
       paintSettingsButton(session.passwordSet);
       fitChrome();
@@ -833,6 +913,10 @@
 
     els.title.addEventListener('click', () => setSettingsOpen(!settingsOpen));
     window.addEventListener('resize', () => { fitColumns(); fitChrome(); });
+    window.addEventListener('blur', notePageLostFocus);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') notePageLostFocus();
+    });
     els.q.addEventListener('focus', () => {
       suggestOpen = true;
       paintSuggestions();
@@ -874,7 +958,7 @@
     for (const button of document.querySelectorAll('.cols button[data-sort]')) {
       button.addEventListener('click', () => {
         const key = button.dataset.sort;
-        const start = key === 'band' || key === 'lastConnection' || key === 'whitelist' ? 'desc' : 'asc';
+        const start = key === 'band' || key === 'rate' || key === 'lastConnection' || key === 'rssi' || key === 'whitelist' ? 'desc' : 'asc';
         if (sortKey !== key) {
           sortKey = key;
           sortDir = start;
@@ -894,6 +978,7 @@
     });
     els.whitelistMode.addEventListener('change', () => mutateVerified('/api/whitelist-mode', { on: els.whitelistMode.checked }));
     els.techMode.addEventListener('change', () => {
+      remapSortKey(techOn());
       paintTechHeads();
       writeView();
       load(false);
@@ -903,9 +988,10 @@
       try {
         show(els.error, '');
         const state = await api('/api/logout', { method: 'POST' });
+        heldVerification = false;
         session = await api('/api/session');
         paintSettingsButton(false);
-        setHost(session.routerAddress || els.form.host.value, false);
+        setRouterAddress(session.routerAddress || els.form.routerAddress.value, false);
         render(state);
         setSettingsOpen(true);
       } catch (err) {
@@ -917,19 +1003,22 @@
       const password = els.form.password.value;
       els.form.password.value = '';
       await mutate('/api/settings', {
-        routerAddress: els.form.host.value,
+        routerAddress: els.form.routerAddress.value,
         username: els.form.username.value,
         password,
       });
       session = await api('/api/session');
-      if (session.routerAddress || els.form.host.value) setHost(session.routerAddress || els.form.host.value, session.passwordSet);
+      if (session.routerAddress || els.form.routerAddress.value) setRouterAddress(session.routerAddress || els.form.routerAddress.value, session.passwordSet);
       paintSettingsButton(session.passwordSet);
       setSettingsOpen(false);
     });
 
+    function pollDeviceList() {
+      if (!busy && session.passwordSet) load(true);
+    }
+
     boot();
-    // Reconcile-only poll: refresh the read-only device list. Router writes stay on mutate/reconcile actions.
-    setInterval(() => { if (!busy && session.passwordSet) load(true); }, 5000);
+    setInterval(pollDeviceList, 5000);
   </script>
 </body>
 </html>

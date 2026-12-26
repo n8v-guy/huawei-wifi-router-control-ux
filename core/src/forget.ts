@@ -2,19 +2,19 @@ import { assertRemovable } from './remove.ts';
 import { RouterError } from './errors.ts';
 
 export function forgetAction(input: {
-  inHostList: boolean;
+  inDeviceList: boolean;
   inWhitelist: boolean;
   active: boolean;
   thisMachine: boolean;
-  hostId: string;
-}): 'delete-host' | 'drop-whitelist' {
-  if (input.inHostList) {
+  deviceId: string | null;
+}): 'delete-device' | 'drop-whitelist' {
+  if (input.inDeviceList) {
     assertRemovable({
       active: input.active,
       thisMachine: input.thisMachine,
-      hostId: input.hostId,
+      deviceId: input.deviceId,
     });
-    return 'delete-host';
+    return 'delete-device';
   }
   if (input.inWhitelist) return 'drop-whitelist';
   throw new RouterError('That device is not in the router device list.');

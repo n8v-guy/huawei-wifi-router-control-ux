@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { defaultSortDevices, sortDevices } from './sort.ts';
+import { defaultSortDevices, parseSortRequest, sortDevices } from './sort.ts';
 import { parseMac } from './types.ts';
 import type { DeviceView } from './view.ts';
 
@@ -54,28 +54,28 @@ const now = Date.parse('2026-12-25T18:00:00.000Z');
 
 test('sorts devices by name ascending', () => {
   assert.deepEqual(
-    sortDevices(devices, 'name', 'asc').map((d) => d.name),
+    sortDevices(devices, { view: 'connection', key: 'name', dir: 'asc' }).map((d) => d.name),
     ['Kitchen tablet', 'Laptop', 'Phone'],
   );
 });
 
 test('sorts online bands before disconnected devices', () => {
   assert.deepEqual(
-    sortDevices(devices, 'band', 'asc').map((d) => d.band || d.mac),
+    sortDevices(devices, { view: 'connection', key: 'band', dir: 'asc' }).map((d) => d.band || d.mac),
     ['5', 'AA:BB:CC:DD:EE:02', 'AA:BB:CC:DD:EE:03'],
   );
 });
 
 test('sorts devices by IP and puts missing IPs last', () => {
   assert.deepEqual(
-    sortDevices(devices, 'ip', 'asc').map((d) => d.ip || d.mac),
+    sortDevices(devices, { view: 'connection', key: 'ip', dir: 'asc' }).map((d) => d.ip || d.mac),
     ['192.168.3.18', '192.168.3.27', 'AA:BB:CC:DD:EE:03'],
   );
 });
 
 test('sorts devices by last connection time with unknown times last', () => {
   assert.deepEqual(
-    sortDevices(devices, 'lastConnection', 'desc', now).map((d) => d.mac),
+    sortDevices(devices, { view: 'connection', key: 'lastConnection', dir: 'desc' }, now).map((d) => d.mac),
     ['AA:BB:CC:DD:EE:01', 'AA:BB:CC:DD:EE:02', 'AA:BB:CC:DD:EE:03'],
   );
 });
@@ -87,11 +87,11 @@ test('sorts connection by duration rather than the displayed age text', () => {
     device({ mac: 'AA:BB:CC:DD:EE:23', name: 'Minute', ip: '192.168.3.23', active: true, lastConnectedAt: '2026-12-25T18:00:00.000Z', associatedSeconds: 300, band: '2.4', rssi: -40, upRate: 8, downRate: 20, whitelisted: true }),
   ];
   assert.deepEqual(
-    sortDevices(rows, 'lastConnection', 'desc', now).map((d) => d.name),
+    sortDevices(rows, { view: 'connection', key: 'lastConnection', dir: 'desc' }, now).map((d) => d.name),
     ['Minute', 'Hour', 'Day'],
   );
   assert.deepEqual(
-    sortDevices(rows, 'lastConnection', 'asc', now).map((d) => d.name),
+    sortDevices(rows, { view: 'connection', key: 'lastConnection', dir: 'asc' }, now).map((d) => d.name),
     ['Day', 'Hour', 'Minute'],
   );
 });
@@ -103,11 +103,11 @@ test('sorts tech mode by rssi and puts missing rssi last', () => {
     device({ mac: 'AA:BB:CC:DD:EE:33', name: 'Strong', ip: '192.168.3.33', active: true, rssi: -41, band: '5' }),
   ];
   assert.deepEqual(
-    sortDevices(rows, 'lastConnection', 'desc', now, true).map((d) => d.name),
+    sortDevices(rows, { view: 'tech', key: 'rssi', dir: 'desc' }, now).map((d) => d.name),
     ['Strong', 'Weak', 'Gone'],
   );
   assert.deepEqual(
-    sortDevices(rows, 'lastConnection', 'asc', now, true).map((d) => d.name),
+    sortDevices(rows, { view: 'tech', key: 'rssi', dir: 'asc' }, now).map((d) => d.name),
     ['Weak', 'Strong', 'Gone'],
   );
 });
@@ -119,18 +119,23 @@ test('sorts tech mode by combined rate and puts offline devices last', () => {
     device({ mac: 'AA:BB:CC:DD:EE:43', name: 'Busy', ip: '192.168.3.43', active: true, rssi: -55, upRate: 10, downRate: 80, band: '5' }),
   ];
   assert.deepEqual(
-    sortDevices(rows, 'band', 'desc', now, true).map((d) => d.name),
+    sortDevices(rows, { view: 'tech', key: 'rate', dir: 'desc' }, now).map((d) => d.name),
     ['Busy', 'Idle', 'Gone'],
   );
   assert.deepEqual(
-    sortDevices(rows, 'band', 'asc', now, true).map((d) => d.name),
+    sortDevices(rows, { view: 'tech', key: 'rate', dir: 'asc' }, now).map((d) => d.name),
     ['Idle', 'Busy', 'Gone'],
   );
 });
 
+test('rejects a connection sort key while the tech view is on', () => {
+  assert.throws(() => parseSortRequest('tech', 'lastConnection', 'desc'), /Unknown sort key/);
+  assert.throws(() => parseSortRequest('connection', 'rssi', 'desc'), /Unknown sort key/);
+});
+
 test('sorts whitelist members first', () => {
   assert.deepEqual(
-    sortDevices(devices, 'whitelist', 'desc').map((d) => d.mac),
+    sortDevices(devices, { view: 'connection', key: 'whitelist', dir: 'desc' }).map((d) => d.mac),
     ['AA:BB:CC:DD:EE:01', 'AA:BB:CC:DD:EE:03', 'AA:BB:CC:DD:EE:02'],
   );
 });

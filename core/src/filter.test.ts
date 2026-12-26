@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { filterDevices, nameWordSuggestions } from './filter.ts';
+import { parseMac } from './types.ts';
 
 const devices = [
   {
-    mac: 'AA:BB:CC:DD:EE:01',
+    mac: parseMac('AA:BB:CC:DD:EE:01'),
     name: 'Kitchen tablet',
     named: true,
     ip: '192.168.3.18',
     active: true,
   },
   {
-    mac: 'AA:BB:CC:DD:EE:02',
+    mac: parseMac('AA:BB:CC:DD:EE:02'),
     name: 'Unknown device',
     named: false,
     ip: '192.168.3.27',

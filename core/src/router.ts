@@ -1,5 +1,6 @@
 import { accessRecordAt, connectionSeconds } from './duration.ts';
 import { RouterError } from './errors.ts';
+import { parseJson } from './json.ts';
 import { deleteHostBody } from './remove.ts';
 import {
   parseBand,
@@ -81,12 +82,8 @@ function int(v: unknown): number | null {
   return null;
 }
 
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    throw new RouterError('The router returned a response that was not JSON.');
-  }
+function parseRouterJson(text: string): unknown {
+  return parseJson(text, 'The router returned a response that was not JSON.');
 }
 
 function readSetCookies(res: Response): string[] {
@@ -97,13 +94,14 @@ function readSetCookies(res: Response): string[] {
 }
 
 function parseDevice(d: unknown, now: Date): RouterDevice {
-  if (typeof d !== 'object' || d === null) throw new RouterError('The router returned a host entry that was not an object.');
+  if (typeof d !== 'object' || d === null) throw new RouterError('The router returned a device entry that was not an object.');
   const o = d as Record<string, unknown>;
   if (typeof o['MACAddress'] !== 'string' || o['MACAddress'] === '') {
-    throw new RouterError('The router returned a host without a MAC address.');
+    throw new RouterError('The router returned a device without a MAC address.');
   }
   const str = (v: unknown): string => (typeof v === 'string' ? v : '');
   const interfaceType = str(o['InterfaceType']);
+  const deviceId = str(o['ID']);
   return {
     mac: parseMac(o['MACAddress']),
     actualName: str(o['ActualName']),
@@ -118,7 +116,7 @@ function parseDevice(d: unknown, now: Date): RouterDevice {
     downRate: int(o['DownRate']) ?? 0,
     associatedSeconds: connectionSeconds(o, now),
     lastConnectedAt: accessRecordAt(o['AccessRecord'])?.toISOString() ?? null,
-    hostId: str(o['ID']),
+    deviceId: deviceId === '' ? null : deviceId,
   };
 }
 
@@ -182,7 +180,7 @@ export class RouterClient {
 
   async fetchDevices(): Promise<RouterDevice[]> {
     const res = await this.request('GET', 'api/system/HostInfo', null);
-    if (!Array.isArray(res)) throw new RouterError('The router returned a host list that was not an array.');
+    if (!Array.isArray(res)) throw new RouterError('The router returned a device list that was not an array.');
     const now = new Date();
     return res.map((d) => parseDevice(d, now));
   }
@@ -272,15 +270,19 @@ export class RouterClient {
 
   async logout(): Promise<void> {
     if (!this.loggedIn && this.sessionCookie === '') return;
-    try {
-      await this.send('POST', 'api/system/user_logout', JSON.stringify({ csrf: this.csrf(), data: {} }));
-    } catch {
-      // Best effort: the router drops idle sessions on its own.
-    }
+    await this.bestEffortLogout();
     this.loggedIn = false;
     this.sessionCookie = '';
     this.csrfParam = '';
     this.csrfToken = '';
+  }
+
+  private async bestEffortLogout(): Promise<void> {
+    try {
+      await this.send('POST', 'api/system/user_logout', JSON.stringify({ csrf: this.csrf(), data: {} }));
+    } catch {
+      return;
+    }
   }
 
   async login(): Promise<void> {
@@ -313,7 +315,7 @@ export class RouterClient {
 
   private async postLogin(path: string, data: Record<string, unknown>): Promise<unknown> {
     const res = await this.send('POST', path, JSON.stringify({ csrf: this.csrf(), data }));
-    const json = parseJson(res.text);
+    const json = parseRouterJson(res.text);
     this.takeCSRF(json);
     if (res.status !== 200) throw new RouterError(`Login failed (HTTP ${res.status}).`);
     if (this.isCSRFError(json)) throw new RouterError('Router error 1 Menu.csrf_err', 'csrf');
@@ -365,7 +367,7 @@ export class RouterClient {
         }
         throw new RouterError(`The router refused the request: ${path} (HTTP ${status}).`);
       }
-      const json = parseJson(text);
+      const json = parseRouterJson(text);
       this.takeCSRF(json);
       if (this.isCSRFError(json) && attempt === 0) {
         continue;

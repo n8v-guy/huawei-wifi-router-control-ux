@@ -24,10 +24,10 @@ export function accessRecordAt(value: unknown): Date | null {
 }
 
 /// Online duration in seconds. LeaseTime is remaining DHCP time, not connection time.
-export function connectionSeconds(host: Record<string, unknown>, now: Date): number | null {
-  const associated = positiveSeconds(host['AssociatedTime']);
+export function connectionSeconds(device: Record<string, unknown>, now: Date): number | null {
+  const associated = positiveSeconds(device['AssociatedTime']);
   if (associated !== null) return associated;
-  const started = accessRecordAt(host['AccessRecord']);
+  const started = accessRecordAt(device['AccessRecord']);
   if (started === null) return null;
   const seconds = Math.round((now.getTime() - started.getTime()) / 1000);
   return seconds >= 0 ? seconds : null;

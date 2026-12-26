@@ -1,8 +1,10 @@
+import type { MacAddress } from './types.ts';
+
 export const NAME_WORD_SUGGESTION_LIMIT = 7;
 export const DEVICE_NAME_MAX = 18;
 
 export interface FilterableDevice {
-  mac: string;
+  mac: MacAddress;
   name: string;
   named: boolean;
   ip: string;

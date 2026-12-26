@@ -24,18 +24,6 @@ export function ensureSelfWhitelisted(input: {
   return next;
 }
 
-export function dropUnusedSelfEntries(input: {
-  whitelist: FilterEntry[];
-  selfMACs: Set<MacAddress>;
-  hostMACs: Set<MacAddress>;
-}): FilterEntry[] {
-  return input.whitelist.filter((entry) => {
-    if (entry.name !== 'This machine') return true;
-    if (input.selfMACs.has(entry.mac)) return true;
-    return input.hostMACs.has(entry.mac);
-  });
-}
-
 export function removeFromWhitelist(input: {
   whitelist: FilterEntry[];
   mac: MacAddress;

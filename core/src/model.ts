@@ -1,16 +1,16 @@
-import { bandLabel } from './band.ts';
+import { visibleBand } from './band.ts';
 import { loadLastSeen, saveConfig, saveLastSeen, type Config } from './config.ts';
 import { RouterError } from './errors.ts';
 import { resolveThisMachineMACs } from './identity.ts';
 import { readLocalIdentity } from './localnet.ts';
 import { RouterClient } from './router.ts';
 import { lastConnectionAt, leftoverLastSeen, type LastSeenStore } from './seen.ts';
-import type { BandFilter, FilterEntry, FilterPolicy, MacAddress, RouterDevice } from './types.ts';
+import type { BandFilter, FilterEntry, FilterMode, FilterPolicy, MacAddress, RouterDevice } from './types.ts';
 import { deviceName, filterPolicyCode, hasRouterName } from './types.ts';
 import { defaultSortDevices } from './sort.ts';
 import { forgetAction } from './forget.ts';
 import type { DeviceView, StateView } from './view.ts';
-import { dropUnusedSelfEntries, ensureSelfWhitelisted, removeFromWhitelist } from './whitelist.ts';
+import { ensureSelfWhitelisted, removeFromWhitelist } from './whitelist.ts';
 
 export type { DeviceView, StateView };
 
@@ -26,15 +26,11 @@ function uniqueFilterEntries(filters: BandFilter[], pick: (b: BandFilter) => Fil
   return out;
 }
 
-type SettingsChange = {
-  routerAddress?: string;
-  username?: string;
-  password?: string;
-} & (
-  | { routerAddress: string }
-  | { username: string }
-  | { password: string }
-);
+export type SettingsChange = {
+  routerAddress: string;
+  username: string;
+  password: string; // empty iff leave the current password unchanged
+};
 
 export class RouterModel {
   config: Config;
@@ -42,11 +38,10 @@ export class RouterModel {
   devices: RouterDevice[] = [];
   whitelist: FilterEntry[] = [];
   blacklist: FilterEntry[] = [];
-  whitelistMode = false;
-  blacklistMode = false;
+  filterMode: FilterMode = 'off';
   thisMachineMACs: Set<MacAddress> = new Set();
   lastUpdated: Date | null = null;
-  note: string | null = null; // null iff no safety guard changed router state
+  safetyNote: string | null = null; // null iff no safety guard changed router state
 
   private filters: BandFilter[] = [];
   private client: RouterClient | null = null;
@@ -65,11 +60,11 @@ export class RouterModel {
   }
 
   applySettings(input: SettingsChange): void {
-    if (typeof input.routerAddress === 'string' && input.routerAddress.trim() !== '') {
+    if (input.routerAddress.trim() !== '') {
       this.config.routerAddress = input.routerAddress.trim();
     }
-    if (typeof input.username === 'string') this.config.username = input.username.trim() || 'admin';
-    if (typeof input.password === 'string' && input.password !== '') this.setPassword(input.password);
+    this.config.username = input.username.trim() || 'admin';
+    if (input.password !== '') this.setPassword(input.password);
     const previous = this.client;
     this.client = null;
     this.clientKey = '';
@@ -126,8 +121,9 @@ export class RouterModel {
       this.filters = f;
       this.whitelist = uniqueFilterEntries(f, (b) => b.whitelist);
       this.blacklist = uniqueFilterEntries(f, (b) => b.blacklist);
-      this.whitelistMode = f.length > 0 && f.every((b) => b.enabled && b.policy === 'whitelist');
-      this.blacklistMode = f.length > 0 && f.every((b) => b.enabled && b.policy === 'blacklist');
+      this.filterMode = 'off';
+      if (f.length > 0 && f.every((b) => b.enabled && b.policy === 'whitelist')) this.filterMode = 'whitelist';
+      else if (f.length > 0 && f.every((b) => b.enabled && b.policy === 'blacklist')) this.filterMode = 'blacklist';
       const now = new Date();
       for (const device of this.devices) {
         const at = lastConnectionAt(device, now);
@@ -142,29 +138,18 @@ export class RouterModel {
 
   async reconcile(): Promise<void> {
     this.resolveSelf();
-    const hostMACs = new Set(this.devices.map((d) => d.mac));
-    const cleaned = dropUnusedSelfEntries({
-      whitelist: this.whitelist,
-      selfMACs: this.thisMachineMACs,
-      hostMACs,
-    });
+    const deviceMACs = new Set(this.devices.map((d) => d.mac));
     const c = this.makeClient();
-    if (cleaned.length !== this.whitelist.length && this.filters.length > 0) {
-      const enabled = this.whitelistMode || this.blacklistMode;
-      const policy: FilterPolicy = this.whitelistMode ? 'whitelist' : 'blacklist';
-      await this.push(c, enabled, policy, cleaned, this.blacklist);
-      this.whitelist = cleaned;
-    }
-    this.note = null;
-    if (this.whitelistMode && this.thisMachineMACs.size > 0 && !this.isThisMachineAllowed()) {
+    this.safetyNote = null;
+    if (this.filterMode === 'whitelist' && this.thisMachineMACs.size > 0 && !this.isThisMachineAllowed()) {
       await this.push(c, false, 'whitelist', this.whitelist, this.blacklist);
-      this.whitelistMode = false;
-      this.note = 'Whitelist mode was on, but this machine was not in the whitelist. The tool turned it off.';
+      this.filterMode = 'off';
+      this.safetyNote = 'Whitelist mode was on, but this machine was not in the whitelist. The tool turned it off.';
     }
     const leftovers = leftoverLastSeen(
       this.seen,
       this.whitelist.map((entry) => entry.mac),
-      hostMACs,
+      deviceMACs,
       this.observed,
     );
     const changed = JSON.stringify(leftovers) !== JSON.stringify(this.seen);
@@ -176,22 +161,12 @@ export class RouterModel {
     return this.whitelist.some((e) => e.mac === mac);
   }
 
-  isBlocked(mac: MacAddress): boolean {
-    return this.blacklist.some((e) => e.mac === mac);
-  }
-
   isThisMachine(mac: MacAddress): boolean {
     return this.thisMachineMACs.has(mac);
   }
 
   private isThisMachineAllowed(): boolean {
     return this.whitelist.some((e) => this.thisMachineMACs.has(e.mac));
-  }
-
-  hasAccess(d: RouterDevice): boolean {
-    if (this.whitelistMode) return this.isWhitelisted(d.mac);
-    if (this.blacklistMode) return !this.isBlocked(d.mac);
-    return true;
   }
 
   displayName(d: RouterDevice): string {
@@ -208,14 +183,25 @@ export class RouterModel {
     return !!listed && listed !== '' && listed !== 'Unknown device';
   }
 
-  unsignedSnapshot(): StateView {
+  filterEntryName(mac: MacAddress): string {
+    const dev = this.devices.find((d) => d.mac === mac);
+    return (
+      (dev ? this.displayName(dev) : '') ||
+      this.whitelist.find((e) => e.mac === mac)?.name ||
+      this.blacklist.find((e) => e.mac === mac)?.name ||
+      this.config.localNames[mac] ||
+      mac
+    );
+  }
+
+  signedOutSnapshot(): StateView {
     return {
       configured: false,
       routerAddress: this.config.routerAddress,
       username: this.config.username,
       passwordSet: false,
       whitelistMode: false,
-      note: null,
+      safetyNote: null,
       lastUpdated: null,
       thisMachine: [],
       devices: [],
@@ -235,7 +221,7 @@ export class RouterModel {
         active: d.active,
         lastConnectedAt: lastConnectionAt(d, now),
         associatedSeconds: d.active ? d.associatedSeconds : null,
-        band: bandLabel(d.band, d.active),
+        band: visibleBand(d.band, d.active),
         rssi: d.active ? d.rssi : null,
         isGuest: d.isGuest,
         upRate: d.active ? d.upRate : 0,
@@ -268,8 +254,8 @@ export class RouterModel {
       routerAddress: this.config.routerAddress,
       username: this.config.username,
       passwordSet: this.password !== '',
-      whitelistMode: this.whitelistMode,
-      note: this.note,
+      whitelistMode: this.filterMode === 'whitelist',
+      safetyNote: this.safetyNote,
       lastUpdated: this.lastUpdated ? this.lastUpdated.toISOString() : null,
       thisMachine: [...this.thisMachineMACs].sort(),
       devices: defaultSortDevices([...rows.values()]),
@@ -299,12 +285,7 @@ export class RouterModel {
 
   async setWhitelisted(mac: MacAddress, whitelisted: boolean): Promise<void> {
     this.resolveSelf();
-    const dev = this.devices.find((d) => d.mac === mac);
-    const name =
-      (dev ? this.displayName(dev) : '') ||
-      this.whitelist.find((e) => e.mac === mac)?.name ||
-      this.config.localNames[mac] ||
-      mac;
+    const name = this.filterEntryName(mac);
     let wl = [...this.whitelist];
     if (whitelisted) {
       wl = wl.filter((e) => e.mac !== mac);
@@ -314,35 +295,13 @@ export class RouterModel {
         whitelist: wl,
         mac,
         selfMACs: this.thisMachineMACs,
-        whitelistMode: this.whitelistMode,
+        whitelistMode: this.filterMode === 'whitelist',
       });
     }
-    const enabled = this.whitelistMode || this.blacklistMode;
-    const policy: FilterPolicy = this.whitelistMode ? 'whitelist' : 'blacklist';
+    const enabled = this.filterMode !== 'off';
+    const policy: FilterPolicy = this.filterMode === 'whitelist' ? 'whitelist' : 'blacklist';
     const c = this.makeClient();
     await this.push(c, enabled, policy, wl, this.blacklist);
-    await this.refresh();
-    await this.reconcile();
-  }
-
-  async setAccess(mac: MacAddress, allow: boolean): Promise<void> {
-    if (this.whitelistMode) {
-      await this.setWhitelisted(mac, allow);
-      return;
-    }
-    const dev = this.devices.find((d) => d.mac === mac);
-    const name =
-      (dev ? this.displayName(dev) : '') ||
-      this.whitelist.find((e) => e.mac === mac)?.name ||
-      this.blacklist.find((e) => e.mac === mac)?.name ||
-      this.config.localNames[mac] ||
-      mac;
-    let bl = [...this.blacklist];
-    bl = bl.filter((e) => e.mac !== mac);
-    if (!allow) bl.push({ mac, name });
-    const enabled = bl.length > 0;
-    const c = this.makeClient();
-    await this.push(c, enabled, 'blacklist', this.whitelist, bl);
     await this.refresh();
     await this.reconcile();
   }
@@ -351,25 +310,25 @@ export class RouterModel {
     this.resolveSelf();
     const dev = this.devices.find((d) => d.mac === mac);
     const action = forgetAction({
-      inHostList: !!dev,
+      inDeviceList: !!dev,
       inWhitelist: this.isWhitelisted(mac),
       active: dev?.active ?? false,
       thisMachine: this.isThisMachine(mac),
-      hostId: dev?.hostId ?? '',
+      deviceId: dev?.deviceId ?? null,
     });
     if (this.isWhitelisted(mac)) {
-      const enabled = this.whitelistMode || this.blacklistMode;
-      const policy: FilterPolicy = this.whitelistMode ? 'whitelist' : 'blacklist';
+      const enabled = this.filterMode !== 'off';
+      const policy: FilterPolicy = this.filterMode === 'whitelist' ? 'whitelist' : 'blacklist';
       const wl = removeFromWhitelist({
         whitelist: this.whitelist,
         mac,
         selfMACs: this.thisMachineMACs,
-        whitelistMode: this.whitelistMode,
+        whitelistMode: this.filterMode === 'whitelist',
       });
       const c = this.makeClient();
       await this.push(c, enabled, policy, wl, this.blacklist);
     }
-    if (action === 'delete-host' && dev) await this.makeClient().deleteHost(dev.hostId);
+    if (action === 'delete-device' && dev?.deviceId) await this.makeClient().deleteHost(dev.deviceId);
     this.setLocalName(mac, '');
     delete this.seen[mac];
     delete this.observed[mac];
@@ -378,9 +337,9 @@ export class RouterModel {
     await this.reconcile();
   }
 
-  setLocalName(mac: MacAddress, name: string): void {
-    if (name === '') delete this.config.localNames[mac];
-    else this.config.localNames[mac] = name;
+  setLocalName(mac: MacAddress, localName: string): void {
+    if (localName === '') delete this.config.localNames[mac];
+    else this.config.localNames[mac] = localName;
     saveConfig(this.config);
   }
 

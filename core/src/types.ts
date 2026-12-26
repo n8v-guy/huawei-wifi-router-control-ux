@@ -5,6 +5,7 @@ export type MacAddress = string & { readonly __brand: 'MacAddress' };
 export type Band = '2.4' | '5' | 'LAN' | 'other';
 
 export type FilterPolicy = 'whitelist' | 'blacklist';
+export type FilterMode = 'off' | FilterPolicy;
 
 export interface FilterEntry {
   mac: MacAddress;
@@ -36,7 +37,7 @@ export interface RouterDevice {
   downRate: number;
   associatedSeconds: number | null; // null iff the device is offline or the router omitted duration
   lastConnectedAt: string | null; // null iff the router sent no AccessRecord
-  hostId: string;
+  deviceId: string | null; // null iff the router omitted ID
 }
 
 export function hasRouterName(d: RouterDevice): boolean {
@@ -69,7 +70,7 @@ export function parseBand(interfaceType: string): Band | null {
 
 export function parseFilterPolicy(value: number | null): FilterPolicy {
   if (value === 1) return 'whitelist';
-  if (value === 0 || value === null) return 'blacklist';
+  if (value === 0) return 'blacklist';
   throw new RouterError(`The router reported an unknown MAC filter policy: ${value}.`);
 }
 

@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseMac } from './types.ts';
-import { dropUnusedSelfEntries, ensureSelfWhitelisted, removeFromWhitelist } from './whitelist.ts';
+import { ensureSelfWhitelisted, removeFromWhitelist } from './whitelist.ts';
 
 const kitchen = parseMac('AA:BB:CC:DD:EE:01');
 const laptop = parseMac('8A:0B:03:BC:E2:BA');
-const adapter = parseMac('D2:55:43:E2:19:C3');
 
 test('adds this machine to the whitelist using the MAC resolved from its LAN IP', () => {
   const next = ensureSelfWhitelisted({
@@ -58,20 +57,4 @@ test('removes another device from the whitelist', () => {
     whitelistMode: true,
   });
   assert.deepEqual(next, [{ mac: laptop, name: 'MacBook' }]);
-});
-
-test('drops unused adapter MACs that were stored as This machine', () => {
-  const next = dropUnusedSelfEntries({
-    whitelist: [
-      { mac: laptop, name: 'MacBook' },
-      { mac: adapter, name: 'This machine' },
-      { mac: kitchen, name: 'Kitchen tablet' },
-    ],
-    selfMACs: new Set([laptop]),
-    hostMACs: new Set([laptop, kitchen]),
-  });
-  assert.deepEqual(next, [
-    { mac: laptop, name: 'MacBook' },
-    { mac: kitchen, name: 'Kitchen tablet' },
-  ]);
 });

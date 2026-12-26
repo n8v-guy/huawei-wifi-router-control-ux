@@ -1,4 +1,5 @@
 const COOKIE = 'router_password';
+const UNLOCK_COOKIE = 'router_unlock';
 const MAX_AGE = 60 * 60 * 24 * 365;
 
 export function readCookie(header: string | undefined, name: string): string {
@@ -34,13 +35,14 @@ export function clearPasswordCookieHeader(): string {
   return `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict`;
 }
 
-export function cookieAttributes(header: string): Record<string, string> {
-  const parts = header.split(';').map((part) => part.trim());
-  const attrs: Record<string, string> = {};
-  for (const part of parts.slice(1)) {
-    const eq = part.indexOf('=');
-    if (eq === -1) attrs[part.toLowerCase()] = '';
-    else attrs[part.slice(0, eq).toLowerCase()] = part.slice(eq + 1);
-  }
-  return attrs;
+export function readUnlockCookie(header: string | undefined): string {
+  return readCookie(header, UNLOCK_COOKIE);
+}
+
+export function unlockCookieHeader(token: string): string {
+  return `${UNLOCK_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict`;
+}
+
+export function clearUnlockCookieHeader(): string {
+  return `${UNLOCK_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict`;
 }
