@@ -35,6 +35,31 @@ test('filters devices by name, MAC, or IP text', () => {
   );
 });
 
+test('keeps only devices that match every search word', () => {
+  const named = [
+    { mac: parseMac('AA:BB:CC:DD:EE:11'), name: 'iPhone, Max', ip: '192.168.3.18' },
+    { mac: parseMac('AA:BB:CC:DD:EE:12'), name: 'iPhone, Ira', ip: '192.168.3.19' },
+    { mac: parseMac('AA:BB:CC:DD:EE:13'), name: 'MacBook, Max', ip: '192.168.3.57' },
+    { mac: parseMac('AA:BB:CC:DD:EE:14'), name: 'Plug, home', ip: '192.168.3.15' },
+  ];
+  assert.deepEqual(
+    filterDevices(named, { text: 'iPhone Max' }).map((d) => d.mac),
+    ['AA:BB:CC:DD:EE:11'],
+  );
+  assert.deepEqual(
+    filterDevices(named, { text: 'MAX iphone' }).map((d) => d.mac),
+    ['AA:BB:CC:DD:EE:11'],
+  );
+  assert.deepEqual(
+    filterDevices(named, { text: 'home Max' }).map((d) => d.mac),
+    [],
+  );
+  assert.deepEqual(
+    filterDevices(named, { text: 'Max' }).map((d) => d.mac),
+    ['AA:BB:CC:DD:EE:11', 'AA:BB:CC:DD:EE:13'],
+  );
+});
+
 test('ranks name words by case-insensitive frequency and prefers the winning form', () => {
   assert.deepEqual(nameWordSuggestions(['max', 'max', 'Max', 'Ira, home', 'MAX']), [
     { word: 'max', weight: 4 },

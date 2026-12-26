@@ -287,12 +287,15 @@
       settingsBtn: document.getElementById('settingsBtn'),
     };
     let busy = false;
+    let pollTimer = 0;
+    let pollInFlight = false;
     let settingsOpen = false;
     let sortKey = '';
     let sortDir = 'asc';
     let session = { passwordSet: false, enrolled: false };
     let platformReady = false;
     let heldVerification = false;
+    let blurResetTimer = 0;
     let prompting = false;
     let nameSuggestions = [];
     let suggestOpen = false;
@@ -414,14 +417,6 @@
       els.routerAddress.classList.toggle('hidden', !show);
     }
 
-    function visibleSuggestions() {
-      const text = els.q.value.trim().toLowerCase();
-      return nameSuggestions.filter((item) => {
-        const word = item.word.toLowerCase();
-        return word !== text && (text === '' || word.includes(text));
-      });
-    }
-
     function applySuggestion(word) {
       els.q.value = word;
       paintFilter();
@@ -430,7 +425,7 @@
     }
 
     function paintSuggestions() {
-      const items = visibleSuggestions();
+      const items = nameSuggestions;
       const text = els.q.value.trim().toLowerCase();
       const show = suggestOpen && items.length > 0 && !document.body.classList.contains('signed-out');
       if (suggestIndex >= items.length) suggestIndex = items.length - 1;
@@ -814,9 +809,47 @@
       }
     }
 
+    async function holdLoginVerification() {
+      try {
+        await api('/api/webauthn/hold', { method: 'POST' });
+        heldVerification = pageHasFocus();
+        if (!heldVerification) await lockVerification();
+      } catch {
+        heldVerification = false;
+      }
+    }
+
+    function cancelSearchReset() {
+      if (!blurResetTimer) return;
+      clearTimeout(blurResetTimer);
+      blurResetTimer = 0;
+    }
+
+    function resetSearch() {
+      if (els.q.value === '') return;
+      els.q.value = '';
+      paintFilter();
+      writeView();
+      paintSuggestions();
+      load(false);
+    }
+
+    function scheduleSearchReset() {
+      cancelSearchReset();
+      blurResetTimer = setTimeout(() => {
+        blurResetTimer = 0;
+        if (!pageHasFocus()) resetSearch();
+      }, 30000);
+    }
+
     function notePageLostFocus() {
+      if (!prompting) scheduleSearchReset();
       if (prompting || busy || !heldVerification) return;
       void lockVerification();
+    }
+
+    function notePageGainedFocus() {
+      if (pageHasFocus()) cancelSearchReset();
     }
 
     async function waitForPageFocus() {
@@ -893,8 +926,9 @@
 
     async function boot() {
       platformReady = await platformAvailable();
-      await lockVerification();
       session = await api('/api/session');
+      if (session.passwordSet) await holdLoginVerification();
+      else await lockVerification();
       if (session.routerAddress) setRouterAddress(session.routerAddress, session.passwordSet);
       if (session.username) els.form.username.value = session.username;
       paintSettingsButton(session.passwordSet);
@@ -906,8 +940,10 @@
     els.title.addEventListener('click', () => setSettingsOpen(!settingsOpen));
     window.addEventListener('resize', () => { fitColumns(); });
     window.addEventListener('blur', notePageLostFocus);
+    window.addEventListener('focus', notePageGainedFocus);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') notePageLostFocus();
+      else notePageGainedFocus();
     });
     els.q.addEventListener('focus', () => {
       suggestOpen = true;
@@ -927,7 +963,7 @@
       load(false);
     });
     els.q.addEventListener('keydown', (event) => {
-      const items = visibleSuggestions();
+      const items = nameSuggestions;
       if (!suggestOpen || items.length === 0) return;
       if (event.key === 'ArrowDown') {
         event.preventDefault();
@@ -967,6 +1003,7 @@
     window.addEventListener('popstate', () => {
       readView();
       load(false);
+      startPolling();
     });
     els.whitelistMode.addEventListener('change', () => mutateVerified('/api/whitelist-mode', { on: els.whitelistMode.checked }));
     els.techMode.addEventListener('change', () => {
@@ -974,6 +1011,7 @@
       paintTechHeads();
       writeView();
       load(false);
+      startPolling();
     });
     els.settingsBtn.addEventListener('click', async () => {
       if (els.settingsBtn.type !== 'button') return;
@@ -1000,17 +1038,33 @@
         password,
       });
       session = await api('/api/session');
+      if (session.passwordSet) await holdLoginVerification();
       if (session.routerAddress || els.form.routerAddress.value) setRouterAddress(session.routerAddress || els.form.routerAddress.value, session.passwordSet);
       paintSettingsButton(session.passwordSet);
       setSettingsOpen(false);
     });
 
-    function pollDeviceList() {
-      if (!busy && session.passwordSet && !editingName()) load(true);
+    function pollEveryMs() {
+      return techOn() ? 1000 : 5000;
+    }
+
+    function startPolling() {
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(pollDeviceList, pollEveryMs());
+    }
+
+    async function pollDeviceList() {
+      if (pollInFlight || busy || !session.passwordSet || editingName()) return;
+      pollInFlight = true;
+      try {
+        await load(true);
+      } finally {
+        pollInFlight = false;
+      }
     }
 
     boot();
-    setInterval(pollDeviceList, 5000);
+    startPolling();
   </script>
 </body>
 </html>

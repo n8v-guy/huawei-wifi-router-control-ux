@@ -270,6 +270,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     send(res, 200, { locked: true }, 'application/json; charset=utf-8', lockUnlock());
     return;
   }
+  if (req.method === 'POST' && url.pathname === '/api/webauthn/hold') {
+    authorize(req);
+    send(res, 200, { held: true }, 'application/json; charset=utf-8', grantUnlock());
+    return;
+  }
   if (req.method === 'GET' && url.pathname === '/api/state') {
     const password = requestPassword(req);
     if (password === '') {
@@ -303,15 +308,16 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const username = typeof body.username === 'string' ? body.username : model.config.username;
     if (routerAddress.trim() === '') throw new RouterError('Give a router address.');
     model.applySettings({ routerAddress, username, password: model.password });
-    const extra: Record<string, string> = {};
-    if (password !== '') extra['Set-Cookie'] = passwordCookieHeader(password);
+    const cookies: string[] = [];
+    if (password !== '') cookies.push(passwordCookieHeader(password));
     try {
       await refreshRouter(true);
-      send(res, 200, await state(url, false), 'application/json; charset=utf-8', extra);
+      cookies.push(unlockCookieHeader(unlockSession.unlock()));
+      send(res, 200, await state(url, false), 'application/json; charset=utf-8', { 'Set-Cookie': cookies });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const httpStatus = isAuthFailure(error) ? 401 : 400;
-      send(res, httpStatus, { error: message }, 'application/json; charset=utf-8', extra);
+      send(res, httpStatus, { error: message }, 'application/json; charset=utf-8', cookies.length > 0 ? { 'Set-Cookie': cookies } : {});
     }
     return;
   }

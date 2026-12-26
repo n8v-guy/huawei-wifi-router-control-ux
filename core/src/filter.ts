@@ -61,14 +61,16 @@ export function nameWordSuggestions(names: string[]): WordSuggestion[] {
   return ranked.filter((item) => item.weight > cutoff.weight);
 }
 
+function deviceMatchesWord(device: FilterableDevice, word: string): boolean {
+  return (
+    device.name.toLowerCase().includes(word) ||
+    device.mac.toLowerCase().includes(word) ||
+    device.ip.toLowerCase().includes(word)
+  );
+}
+
 export function filterDevices<T extends FilterableDevice>(devices: T[], filter: DeviceFilter): T[] {
-  const text = filter.text.trim().toLowerCase();
-  if (text === '') return devices;
-  return devices.filter((device) => {
-    return (
-      device.name.toLowerCase().includes(text) ||
-      device.mac.toLowerCase().includes(text) ||
-      device.ip.toLowerCase().includes(text)
-    );
-  });
+  const words = filter.text.trim().toLowerCase().split(/\s+/).filter((word) => word !== '');
+  if (words.length === 0) return devices;
+  return devices.filter((device) => words.every((word) => deviceMatchesWord(device, word)));
 }
