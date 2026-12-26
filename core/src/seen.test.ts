@@ -19,12 +19,14 @@ test('uses the router AccessRecord time for an offline device', () => {
   assert.equal(at, '2026-08-29T17:25:17.000Z');
 });
 
-test('keeps a stored time only for whitelist rows the host list no longer carries', () => {
+test('keeps a stored time only for whitelist rows the device list no longer carries', () => {
+  const online = parseMac('AA:BB:CC:DD:EE:01');
+  const leftover = parseMac('AA:BB:CC:DD:EE:02');
   const next = leftoverLastSeen(
-    { 'AA:BB:CC:DD:EE:02': '2026-12-24T09:00:00.000Z' },
-    ['AA:BB:CC:DD:EE:01', 'AA:BB:CC:DD:EE:02'],
-    new Set(['AA:BB:CC:DD:EE:01']),
-    { 'AA:BB:CC:DD:EE:01': '2026-12-25T18:00:00.000Z' },
+    { [leftover]: '2026-12-24T09:00:00.000Z' },
+    [online, leftover],
+    new Set([online]),
+    { [online]: '2026-12-25T18:00:00.000Z' },
   );
-  assert.deepEqual(next, { 'AA:BB:CC:DD:EE:02': '2026-12-24T09:00:00.000Z' });
+  assert.deepEqual(next, { [leftover]: '2026-12-24T09:00:00.000Z' });
 });

@@ -3,6 +3,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { configDir, ensureDir } from './config.ts';
 import { RouterError } from './errors.ts';
+import { parseJsonObject } from './json.ts';
 
 export interface StoredCredential {
   id: string;
@@ -49,13 +50,7 @@ function credentialFile(): string {
 export function loadCredential(): StoredCredential | null {
   const file = credentialFile();
   if (!existsSync(file)) return null;
-  let raw: unknown;
-  try {
-    raw = JSON.parse(readFileSync(file, 'utf8')) as unknown;
-  } catch {
-    throw new RouterError(`Cannot read ${file}.`);
-  }
-  if (typeof raw !== 'object' || raw === null) throw new RouterError(`Cannot read ${file}.`);
+  const raw = parseJsonObject(readFileSync(file, 'utf8'), `Cannot read ${file}.`);
   const row = raw as Partial<StoredCredential>;
   if (typeof row.id !== 'string' || typeof row.publicKey !== 'string' || typeof row.counter !== 'number') {
     throw new RouterError(`Cannot read ${file}.`);
@@ -74,14 +69,8 @@ function decode(value: string): Buffer {
 }
 
 export function challengeFromClientData(clientDataJSON: string): string {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(decode(clientDataJSON).toString('utf8')) as unknown;
-  } catch {
-    throw new RouterError('The unlock response was not valid.');
-  }
-  if (typeof parsed !== 'object' || parsed === null) throw new RouterError('The unlock response was not valid.');
-  const challenge = (parsed as { challenge?: unknown }).challenge;
+  const parsed = parseJsonObject(decode(clientDataJSON).toString('utf8'), 'The unlock response was not valid.');
+  const challenge = parsed.challenge;
   if (typeof challenge !== 'string' || challenge === '') throw new RouterError('The unlock challenge did not match.');
   return challenge;
 }
@@ -91,14 +80,7 @@ function equalBytes(a: Buffer, b: Buffer): boolean {
 }
 
 function readClientData(raw: Buffer, expected: { type: string; challenge: string; origin: string }): void {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw.toString('utf8'));
-  } catch {
-    throw new RouterError('The unlock response was not valid.');
-  }
-  if (typeof parsed !== 'object' || parsed === null) throw new RouterError('The unlock response was not valid.');
-  const data = parsed as Record<string, unknown>;
+  const data = parseJsonObject(raw.toString('utf8'), 'The unlock response was not valid.');
   if (data.type !== expected.type) throw new RouterError('The unlock response was not valid.');
   if (data.origin !== expected.origin) throw new RouterError('The unlock response came from the wrong page.');
   if (data.challenge !== expected.challenge) throw new RouterError('The unlock challenge did not match.');

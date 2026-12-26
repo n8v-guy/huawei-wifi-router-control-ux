@@ -50,33 +50,42 @@ function mergeIdentity(into: LocalIdentity, extra: LocalIdentity): void {
   for (const ip of extra.localIPs) into.localIPs.add(ip);
 }
 
-/// Live addresses of this machine. Uses the MAC currently on the interface,
-/// including a private Wi-Fi address, not only the hardware MAC.
-export function readLocalIdentity(): LocalIdentity {
+function readNodeInterfaces(): LocalIdentity {
   const identity: LocalIdentity = { liveMACs: new Set(), localIPs: new Set() };
-  try {
-    const interfaces = networkInterfaces();
-    for (const addrs of Object.values(interfaces)) {
-      if (!addrs) continue;
-      const macs = new Set<MacAddress>();
-      const ips = new Set<string>();
-      for (const addr of addrs) {
-        if (addr.internal) continue;
-        if (usableMAC(addr.mac)) macs.add(parseMac(addr.mac));
-        if (addr.family === 'IPv4' && addr.address !== '127.0.0.1') ips.add(addr.address);
-      }
-      if (macs.size === 0 || ips.size === 0) continue;
-      for (const mac of macs) identity.liveMACs.add(mac);
-      for (const ip of ips) identity.localIPs.add(ip);
+  const interfaces = networkInterfaces();
+  for (const addrs of Object.values(interfaces)) {
+    if (!addrs) continue;
+    const macs = new Set<MacAddress>();
+    const ips = new Set<string>();
+    for (const addr of addrs) {
+      if (addr.internal) continue;
+      if (usableMAC(addr.mac)) macs.add(parseMac(addr.mac));
+      if (addr.family === 'IPv4' && addr.address !== '127.0.0.1') ips.add(addr.address);
     }
-  } catch {
-    // Sandboxed or restricted environments can block uv_interface_addresses.
-  }
-  try {
-    mergeIdentity(identity, parseIfconfig(execFileSync('ifconfig', { encoding: 'utf8' })));
-  } catch {
-    // ifconfig is missing on some Linux installs; Node addresses are enough there.
+    if (macs.size === 0 || ips.size === 0) continue;
+    for (const mac of macs) identity.liveMACs.add(mac);
+    for (const ip of ips) identity.localIPs.add(ip);
   }
   return identity;
 }
 
+function readIfconfig(): LocalIdentity {
+  return parseIfconfig(execFileSync('ifconfig', { encoding: 'utf8' }));
+}
+
+function mergeAvailableIdentity(into: LocalIdentity, read: () => LocalIdentity): void {
+  try {
+    mergeIdentity(into, read());
+  } catch {
+    return;
+  }
+}
+
+/// Live addresses of this machine. Uses the MAC currently on the interface,
+/// including a private Wi-Fi address, not only the hardware MAC.
+export function readLocalIdentity(): LocalIdentity {
+  const identity: LocalIdentity = { liveMACs: new Set(), localIPs: new Set() };
+  mergeAvailableIdentity(identity, readNodeInterfaces);
+  mergeAvailableIdentity(identity, readIfconfig);
+  return identity;
+}

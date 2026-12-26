@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   clearPasswordCookieHeader,
-  cookieAttributes,
+  clearUnlockCookieHeader,
   passwordCookieHeader,
   passwordForRequest,
   readPasswordCookie,
+  readUnlockCookie,
+  unlockCookieHeader,
 } from './cookie.ts';
 
 test('reads the router password from the Cookie header', () => {
@@ -20,22 +22,20 @@ test('returns an empty password when the cookie is missing', () => {
 test('round-trips the password cookie and keeps host-only HttpOnly flags', () => {
   const header = passwordCookieHeader('s3cret!');
   assert.equal(readPasswordCookie(header), 's3cret!');
-  const attrs = cookieAttributes(header);
-  assert.equal(attrs.httponly, '');
-  assert.equal(attrs.samesite, 'Strict');
-  assert.equal(attrs.path, '/');
-  assert.equal(attrs.domain, undefined);
-  assert.equal(attrs.secure, undefined);
+  assert.match(header, /HttpOnly/);
+  assert.match(header, /SameSite=Strict/);
+  assert.match(header, /Path=\//);
+  assert.doesNotMatch(header, /Domain=/);
+  assert.doesNotMatch(header, /Secure/);
 });
 
 test('clears the router password cookie', () => {
   const header = clearPasswordCookieHeader();
   assert.equal(readPasswordCookie(`router_password=; ${header}`), '');
-  const attrs = cookieAttributes(header);
-  assert.equal(attrs['max-age'], '0');
-  assert.equal(attrs.httponly, '');
-  assert.equal(attrs.samesite, 'Strict');
-  assert.equal(attrs.path, '/');
+  assert.match(header, /Max-Age=0/);
+  assert.match(header, /HttpOnly/);
+  assert.match(header, /SameSite=Strict/);
+  assert.match(header, /Path=\//);
 });
 
 test('returns no password when a request has no cookie', () => {
@@ -49,4 +49,27 @@ test('uses the cookie password when the request includes one', () => {
 
 test('uses a password submitted on this request when the cookie is not stored yet', () => {
   assert.equal(passwordForRequest(undefined, 'just-saved'), 'just-saved');
+});
+
+test('reads the unlock token from the Cookie header', () => {
+  assert.equal(readUnlockCookie('router_password=s3cret; router_unlock=abc%2F123'), 'abc/123');
+});
+
+test('round-trips the unlock cookie as a host-only session cookie', () => {
+  const header = unlockCookieHeader('tok+en');
+  assert.equal(readUnlockCookie(header), 'tok+en');
+  assert.match(header, /HttpOnly/);
+  assert.match(header, /SameSite=Strict/);
+  assert.match(header, /Path=\//);
+  assert.doesNotMatch(header, /Domain=/);
+  assert.doesNotMatch(header, /Max-Age=/);
+  assert.doesNotMatch(header, /Secure/);
+});
+
+test('clears the unlock cookie', () => {
+  const header = clearUnlockCookieHeader();
+  assert.equal(readUnlockCookie(`router_unlock=; ${header}`), '');
+  assert.match(header, /Max-Age=0/);
+  assert.match(header, /HttpOnly/);
+  assert.match(header, /SameSite=Strict/);
 });

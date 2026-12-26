@@ -3,8 +3,14 @@ import { unreachable } from './types.ts';
 
 import type { DeviceView } from './view.ts';
 
-export type SortKey = 'name' | 'band' | 'ip' | 'lastConnection' | 'whitelist';
 export type SortDir = 'asc' | 'desc';
+export type DeviceListView = 'connection' | 'tech';
+export type ConnectionSortKey = 'name' | 'band' | 'ip' | 'lastConnection' | 'whitelist';
+export type TechSortKey = 'name' | 'rssi' | 'rate' | 'ip' | 'whitelist';
+
+export type SortRequest =
+  | { view: 'connection'; key: ConnectionSortKey; dir: SortDir }
+  | { view: 'tech'; key: TechSortKey; dir: SortDir };
 
 export interface DefaultSortDevice {
   active: boolean;
@@ -60,17 +66,11 @@ function compareRate(a: DeviceView, b: DeviceView): number {
   return a.downRate - b.downRate;
 }
 
-function compare(a: DeviceView, b: DeviceView, key: SortKey, now: number, tech: boolean): number {
+function compareConnection(a: DeviceView, b: DeviceView, key: ConnectionSortKey, now: number): number {
   switch (key) {
     case 'name':
       return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
     case 'band': {
-      if (tech) {
-        if (!a.active && !b.active) return 0;
-        if (!a.active) return 1;
-        if (!b.active) return -1;
-        return compareRate(a, b);
-      }
       if (!a.band && !b.band) return 0;
       if (!a.band) return 1;
       if (!b.band) return -1;
@@ -80,14 +80,34 @@ function compare(a: DeviceView, b: DeviceView, key: SortKey, now: number, tech: 
       const byIP = compareIP(a.ip, b.ip);
       return byIP !== 0 ? byIP : a.mac.localeCompare(b.mac);
     }
-    case 'lastConnection': {
-      if (tech) {
-        if (a.rssi == null && b.rssi == null) return 0;
-        if (a.rssi == null) return 1;
-        if (b.rssi == null) return -1;
-        return a.rssi - b.rssi;
-      }
+    case 'lastConnection':
       return compareConnectionNewestFirst(a, b, now);
+    case 'whitelist':
+      return Number(a.whitelisted) - Number(b.whitelisted);
+    default:
+      return unreachable(key);
+  }
+}
+
+function compareTech(a: DeviceView, b: DeviceView, key: TechSortKey): number {
+  switch (key) {
+    case 'name':
+      return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+    case 'rate': {
+      if (!a.active && !b.active) return 0;
+      if (!a.active) return 1;
+      if (!b.active) return -1;
+      return compareRate(a, b);
+    }
+    case 'ip': {
+      const byIP = compareIP(a.ip, b.ip);
+      return byIP !== 0 ? byIP : a.mac.localeCompare(b.mac);
+    }
+    case 'rssi': {
+      if (a.rssi == null && b.rssi == null) return 0;
+      if (a.rssi == null) return 1;
+      if (b.rssi == null) return -1;
+      return a.rssi - b.rssi;
     }
     case 'whitelist':
       return Number(a.whitelisted) - Number(b.whitelisted);
@@ -96,18 +116,71 @@ function compare(a: DeviceView, b: DeviceView, key: SortKey, now: number, tech: 
   }
 }
 
-export function parseSortKey(value: string | null): SortKey | null {
-  if (value === null || value === '') return null;
-  if (value === 'name' || value === 'band' || value === 'ip' || value === 'lastConnection' || value === 'whitelist') {
-    return value;
+function compare(a: DeviceView, b: DeviceView, request: SortRequest, now: number): number {
+  switch (request.view) {
+    case 'connection':
+      return compareConnection(a, b, request.key, now);
+    case 'tech':
+      return compareTech(a, b, request.key);
+    default:
+      return unreachable(request);
   }
-  throw new RouterError(`Unknown sort key: ${value}`);
+}
+
+function missingForSort(device: DeviceView, request: SortRequest, now: number): boolean {
+  if (request.view === 'connection') {
+    const key = request.key;
+    switch (key) {
+      case 'ip':
+        return !device.ip;
+      case 'lastConnection':
+        return sortConnectionSeconds(device, now) == null;
+      case 'band':
+        return !device.band;
+      case 'name':
+      case 'whitelist':
+        return false;
+      default:
+        return unreachable(key);
+    }
+  }
+  const key = request.key;
+  switch (key) {
+    case 'ip':
+      return !device.ip;
+    case 'rssi':
+      return device.rssi == null;
+    case 'rate':
+      return !device.active;
+    case 'name':
+    case 'whitelist':
+      return false;
+    default:
+      return unreachable(key);
+  }
+}
+
+export function parseDeviceListView(tech: string | null): DeviceListView {
+  return tech === '1' ? 'tech' : 'connection';
 }
 
 export function parseSortDir(value: string | null): SortDir {
   if (value === null || value === '') return 'asc';
   if (value === 'asc' || value === 'desc') return value;
   throw new RouterError(`Unknown sort direction: ${value}`);
+}
+
+export function parseSortRequest(view: DeviceListView, key: string | null, dir: string | null): SortRequest | null {
+  if (key === null || key === '') return null;
+  const parsedDir = parseSortDir(dir);
+  if (view === 'tech') {
+    if (key === 'name' || key === 'rssi' || key === 'rate' || key === 'ip' || key === 'whitelist') {
+      return { view, key, dir: parsedDir };
+    }
+  } else if (key === 'name' || key === 'band' || key === 'ip' || key === 'lastConnection' || key === 'whitelist') {
+    return { view, key, dir: parsedDir };
+  }
+  throw new RouterError(`Unknown sort key: ${key}`);
 }
 
 function compareDuration(a: DefaultSortDevice, b: DefaultSortDevice): number {
@@ -129,20 +202,14 @@ export function defaultSortDevices<T extends DefaultSortDevice>(devices: T[]): T
   });
 }
 
-export function sortDevices(devices: DeviceView[], key: SortKey, dir: SortDir, now = Date.now(), tech = false): DeviceView[] {
-  const sign = dir === 'desc' ? -1 : 1;
+export function sortDevices(devices: DeviceView[], request: SortRequest, now = Date.now()): DeviceView[] {
+  const sign = request.dir === 'desc' ? -1 : 1;
   return devices
     .map((device, index) => ({ device, index }))
     .sort((left, right) => {
-      const result = compare(left.device, right.device, key, now, tech);
+      const result = compare(left.device, right.device, request, now);
       if (result !== 0) {
-        const missing =
-          (key === 'ip' && (!left.device.ip || !right.device.ip)) ||
-          (key === 'lastConnection' &&
-            (tech
-              ? left.device.rssi == null || right.device.rssi == null
-              : sortConnectionSeconds(left.device, now) == null || sortConnectionSeconds(right.device, now) == null)) ||
-          (key === 'band' && (tech ? !left.device.active || !right.device.active : !left.device.band || !right.device.band));
+        const missing = missingForSort(left.device, request, now) || missingForSort(right.device, request, now);
         const kept = keepMissingLast(result, missing);
         if (kept !== null) return kept;
         return result * sign;

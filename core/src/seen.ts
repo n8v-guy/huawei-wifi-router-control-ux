@@ -1,6 +1,6 @@
 import type { MacAddress } from './types.ts';
 
-export type LastSeenStore = Record<string, string>;
+export type LastSeenStore = Record<MacAddress, string>;
 
 export interface SeenDevice {
   mac: MacAddress;
@@ -15,13 +15,13 @@ export function lastConnectionAt(device: SeenDevice, now: Date): string | null {
 
 export function leftoverLastSeen(
   store: LastSeenStore,
-  whitelistMACs: Iterable<string>,
-  hostMACs: Set<string>,
+  whitelistMACs: Iterable<MacAddress>,
+  deviceMACs: Set<MacAddress>,
   observed: LastSeenStore,
 ): LastSeenStore {
   const next: LastSeenStore = {};
   for (const mac of whitelistMACs) {
-    if (hostMACs.has(mac)) continue;
+    if (deviceMACs.has(mac)) continue;
     const value = observed[mac] ?? store[mac];
     if (value) next[mac] = value;
   }

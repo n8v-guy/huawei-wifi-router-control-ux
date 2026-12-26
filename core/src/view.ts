@@ -24,7 +24,7 @@ export interface StateView {
   username: string;
   passwordSet: boolean;
   whitelistMode: boolean;
-  note: string | null; // null iff no safety guard changed router state
+  safetyNote: string | null; // null iff no safety guard changed router state
   lastUpdated: string | null; // null iff the model has not refreshed yet
   thisMachine: MacAddress[];
   devices: DeviceView[];

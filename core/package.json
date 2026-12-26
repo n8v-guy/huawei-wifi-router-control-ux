@@ -3,13 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Shared TypeScript core for the Huawei AX3 router: login, devices, Wi-Fi access.",
-  "bin": {
-    "hwrouter": "./src/cli.ts"
-  },
+  "description": "Huawei AX3 router device UI: login, devices, Wi-Fi access.",
   "scripts": {
     "check": "tsc --noEmit",
-    "cli": "node src/cli.ts",
     "start": "node src/server.ts",
     "test": "node --test src/*.test.ts"
   },
