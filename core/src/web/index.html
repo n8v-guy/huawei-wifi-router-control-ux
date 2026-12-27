@@ -45,6 +45,7 @@
       padding: 4px 8px;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
+    label.switch { display: flex; gap: 8px; align-items: center; }
     header input[type="search"].active { font-weight: 650; }
     header .title {
       display: flex;
@@ -221,11 +222,12 @@
       <div>
         <select id="view" aria-label="View">
           <option value="">Loading…</option>
-          <option value="whitelist">Whitelist</option>
           <option value="tech">Tech</option>
         </select>
       </div>
-      <div class="whitelist-col"></div>
+      <div class="whitelist-col">
+        <label class="switch"><input type="checkbox" id="whitelistMode"> Whitelist</label>
+      </div>
     </header>
     <section class="settings hidden" id="settings">
       <form id="settingsForm">
@@ -274,6 +276,7 @@
       title: document.getElementById('title'),
       routerAddress: document.getElementById('routerAddress'),
       view: document.getElementById('view'),
+      whitelistMode: document.getElementById('whitelistMode'),
       suggest: document.getElementById('suggest'),
       setup: document.getElementById('setup'),
       error: document.getElementById('error'),
@@ -362,6 +365,10 @@
         const summary = Math.ceil(els.view.getBoundingClientRect().width);
         const pad = headers.length > 4 ? gap : 0;
         widths[3] = Math.max(widths[3], summary + pad);
+        if (els.whitelistMode) {
+          const box = Math.ceil(els.whitelistMode.parentElement.getBoundingClientRect().width);
+          if (widths[4] != null) widths[4] = Math.max(widths[4], box);
+        }
         if (settingsOpen) {
           const password = els.form.password;
           const style = getComputedStyle(password);
@@ -493,12 +500,8 @@
       return headerView() === 'tech';
     }
 
-    function whitelistViewOn() {
-      return headerView() === 'whitelist';
-    }
-
-    function setHeaderView(whitelist, tech) {
-      els.view.value = whitelist ? 'whitelist' : tech ? 'tech' : '';
+    function setHeaderView(tech) {
+      els.view.value = tech ? 'tech' : '';
     }
 
     function summaryText(online, total) {
@@ -552,8 +555,7 @@
       const params = viewParams();
       els.q.value = params.get('q') || '';
       paintFilter();
-      const whitelist = params.get('whitelist') === '1';
-      setHeaderView(whitelist, !whitelist && params.get('tech') === '1');
+      setHeaderView(params.get('tech') === '1');
       const sort = params.get('sort') || '';
       sortKey = sortKeys().includes(sort) ? sort : '';
       sortDir = params.get('dir') === 'asc' ? 'asc' : params.get('dir') === 'desc' ? 'desc' : 'asc';
@@ -567,7 +569,6 @@
         params.set('sort', sortKey);
         params.set('dir', sortDir);
       }
-      if (whitelistViewOn()) params.set('whitelist', '1');
       if (techOn()) params.set('tech', '1');
       const next = params.toString();
       const search = next ? '?' + next : '';
@@ -687,15 +688,15 @@
       paintingRows = true;
       try {
         els.view.disabled = !state.configured || busy;
-        if (state.whitelistMode && !whitelistViewOn()) setHeaderView(true, false);
-        const showWhitelist = whitelistViewOn() || !!state.whitelistMode;
+        els.whitelistMode.checked = !!state.whitelistMode;
+        els.whitelistMode.disabled = !state.configured || busy;
+        const showWhitelist = !!state.whitelistMode;
         document.body.classList.toggle('whitelist-off', !showWhitelist);
         if (!showWhitelist && sortKey === 'whitelist') {
           sortKey = '';
           sortDir = 'asc';
           writeView();
         }
-        if (state.whitelistMode) writeView();
         setRouterAddress(state.routerAddress, state.configured);
         paintSettingsButton(state.configured);
         setSignedOut(!state.configured);
@@ -903,12 +904,13 @@
         render(state);
         return true;
       } catch (err) {
-        show(els.error, err.message);
         await load(false);
+        show(els.error, err.message);
         return false;
       } finally {
         busy = false;
         els.view.disabled = false;
+        els.whitelistMode.disabled = false;
       }
     }
 
@@ -936,16 +938,18 @@
         session = await api('/api/session');
         if (!ok) {
           heldVerification = false;
-          return;
+          return false;
         }
         if (platformReady) {
           heldVerification = await waitForPageFocus();
           if (!heldVerification) await lockVerification();
         }
+        return true;
       } catch (err) {
         heldVerification = false;
-        show(els.error, err.message);
         await load(false);
+        show(els.error, err.message);
+        return false;
       }
     }
 
@@ -1029,22 +1033,13 @@
       load(false);
       startPolling();
     });
-    els.view.addEventListener('change', async () => {
-      const wantWhitelist = whitelistViewOn();
+    els.whitelistMode.addEventListener('change', () => mutateVerified('/api/whitelist-mode', { on: els.whitelistMode.checked }));
+    els.view.addEventListener('change', () => {
       remapSortKey(techOn());
       paintTechHeads();
       writeView();
-      startPolling();
-      try {
-        const state = await api(query());
-        if (!!state.whitelistMode !== wantWhitelist) {
-          await mutateVerified('/api/whitelist-mode', { on: wantWhitelist });
-          return;
-        }
-      } catch (err) {
-        show(els.error, err.message);
-      }
       load(false);
+      startPolling();
     });
     els.settingsBtn.addEventListener('click', async () => {
       if (els.settingsBtn.type !== 'button') return;
