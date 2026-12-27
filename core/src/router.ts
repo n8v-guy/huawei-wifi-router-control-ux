@@ -194,6 +194,13 @@ export class RouterClient {
     await this.request('POST', 'api/system/HostInfo', deleteHostBody(id));
   }
 
+  async setDeviceName(id: string, name: string): Promise<void> {
+    await this.request('POST', 'api/system/changedevicename', {
+      action: 'update',
+      data: [{ ActualName: name, ID: id }],
+    });
+  }
+
   private async send(method: string, path: string, body?: string): Promise<{ status: number; text: string }> {
     const headers: Record<string, string> = {};
     if (this.sessionCookie !== '') headers['Cookie'] = this.sessionCookie;
