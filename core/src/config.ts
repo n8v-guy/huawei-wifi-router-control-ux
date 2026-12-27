@@ -8,7 +8,6 @@ import type { LastSeenStore } from './seen.ts';
 export interface Config {
   routerAddress: string;
   username: string;
-  localNames: Record<string, string>;
 }
 
 export function configDir(): string {
@@ -26,7 +25,7 @@ export function ensureDir(): string {
 }
 
 export function defaultConfig(): Config {
-  return { routerAddress: '192.168.3.1', username: 'admin', localNames: {} };
+  return { routerAddress: '192.168.3.1', username: 'admin' };
 }
 
 function readJsonFile(file: string): Record<string, unknown> {
@@ -42,12 +41,6 @@ export function loadConfig(): Config {
     cfg.routerAddress = row.routerAddress.trim();
   }
   if (typeof row.username === 'string' && row.username.trim() !== '') cfg.username = row.username.trim();
-  const names = row.localNames;
-  if (names && typeof names === 'object' && !Array.isArray(names)) {
-    for (const [k, v] of Object.entries(names as Record<string, unknown>)) {
-      if (typeof v === 'string' && v !== '') cfg.localNames[parseMac(k)] = v;
-    }
-  }
   return cfg;
 }
 

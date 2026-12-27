@@ -8,6 +8,7 @@ import { lastConnectionAt, leftoverLastSeen, type LastSeenStore } from './seen.t
 import type { BandFilter, FilterEntry, FilterMode, FilterPolicy, MacAddress, RouterDevice } from './types.ts';
 import { deviceName, filterPolicyCode, hasRouterName } from './types.ts';
 import { forgetAction } from './forget.ts';
+import { DEVICE_NAME_MAX } from './filter.ts';
 import type { DeviceView, StateView } from './view.ts';
 import { ensureSelfWhitelisted, removeFromWhitelist } from './whitelist.ts';
 
@@ -167,14 +168,10 @@ export class RouterModel {
   }
 
   private displayName(d: RouterDevice): string {
-    const local = this.config.localNames[d.mac];
-    if (local && local !== '') return local;
     return deviceName(d);
   }
 
   private named(mac: MacAddress, device?: RouterDevice): boolean {
-    const local = this.config.localNames[mac];
-    if (local && local !== '') return true;
     if (device && hasRouterName(device)) return true;
     const listed = this.whitelist.find((e) => e.mac === mac)?.name;
     return !!listed && listed !== '' && listed !== 'Unknown device';
@@ -186,7 +183,6 @@ export class RouterModel {
       (dev ? this.displayName(dev) : '') ||
       this.whitelist.find((e) => e.mac === mac)?.name ||
       this.blacklist.find((e) => e.mac === mac)?.name ||
-      this.config.localNames[mac] ||
       mac
     );
   }
@@ -228,7 +224,7 @@ export class RouterModel {
       if (rows.has(entry.mac)) continue;
       rows.set(entry.mac, {
         mac: entry.mac,
-        name: this.config.localNames[entry.mac] || entry.name,
+        name: entry.name,
         named: this.named(entry.mac),
         ip: '',
         active: false,
@@ -320,7 +316,6 @@ export class RouterModel {
       await this.push(c, enabled, policy, wl, this.blacklist);
     }
     if (action === 'delete-device' && dev?.deviceId) await this.makeClient().deleteHost(dev.deviceId);
-    this.setLocalName(mac, '');
     delete this.seen[mac];
     delete this.observed[mac];
     saveLastSeen(this.seen);
@@ -328,10 +323,18 @@ export class RouterModel {
     await this.reconcile();
   }
 
-  setLocalName(mac: MacAddress, localName: string): void {
-    if (localName === '') delete this.config.localNames[mac];
-    else this.config.localNames[mac] = localName;
-    saveConfig(this.config);
+  async setDeviceName(mac: MacAddress, name: string): Promise<void> {
+    const trimmed = name.trim();
+    if (trimmed.length > DEVICE_NAME_MAX) {
+      throw new RouterError(`Device names can be at most ${DEVICE_NAME_MAX} characters.`);
+    }
+    const device = this.devices.find((d) => d.mac === mac);
+    if (!device) throw new RouterError('That device is not in the router device list.');
+    if (device.deviceId === null || device.deviceId.trim() === '') {
+      throw new RouterError('The router did not give a device id for this device.');
+    }
+    await this.makeClient().setDeviceName(device.deviceId, trimmed);
+    await this.refresh();
   }
 
   private async push(

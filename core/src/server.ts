@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadConfig } from './config.ts';
+import { loadConfig, saveConfig } from './config.ts';
 import {
   clearPasswordCookieHeader,
   clearUnlockCookieHeader,
@@ -39,7 +39,9 @@ const RP_ID = 'localhost';
 const ORIGIN = `http://localhost:${PORT}`;
 const page = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'web', 'index.html'));
 
-const model = new RouterModel(loadConfig(), '');
+const loadedConfig = loadConfig();
+saveConfig(loadedConfig);
+const model = new RouterModel(loadedConfig, '');
 const unlockSession = new UnlockSession();
 let blockedPassword = '';
 let blockedMessage = '';
@@ -349,12 +351,13 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     send(res, 200, await state(url, false), 'application/json; charset=utf-8', extra);
     return;
   }
-  if (req.method === 'POST' && url.pathname === '/api/local-name') {
+  if (req.method === 'POST' && url.pathname === '/api/device-name') {
     const body = await readJson(req);
     const mac = parseMac(typeof body.mac === 'string' ? body.mac : '');
-    if (typeof body.localName !== 'string') throw new RouterError('Send a local name.');
+    if (typeof body.name !== 'string') throw new RouterError('Send a device name.');
     const extra = requireFreshVerification(req, body);
-    model.setLocalName(mac, body.localName.trim());
+    await refreshRouter(true);
+    await model.setDeviceName(mac, body.name);
     send(res, 200, await state(url, false), 'application/json; charset=utf-8', extra);
     return;
   }

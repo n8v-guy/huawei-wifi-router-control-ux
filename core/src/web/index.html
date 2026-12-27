@@ -733,7 +733,7 @@
           localName.setAttribute('aria-label', 'Device name');
           localName.addEventListener('change', (event) => {
             if (paintingRows || !event.target.isConnected) return;
-            mutateVerified('/api/local-name', { mac: d.mac, localName: localName.value });
+            mutateVerified('/api/device-name', { mac: d.mac, name: localName.value });
           });
           name.append(localName);
           const addr = document.createElement('td');
