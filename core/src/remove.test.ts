@@ -32,6 +32,36 @@ test('posts the Huawei HostInfo delete envelope through the router client', asyn
   }
 });
 
+test('posts the Huawei changedevicename envelope through the router client', async () => {
+  const calls: { url: string; body: string }[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const body = typeof init?.body === 'string' ? init.body : '';
+    calls.push({ url, body });
+    if (url.endsWith('/html/index.html')) {
+      return new Response('<meta name="csrf_param" content="p"><meta name="csrf_token" content="t">', { status: 200 });
+    }
+    if (url.endsWith('/api/system/user_login_nonce')) {
+      return new Response(JSON.stringify({ servernonce: 'n', salt: 'aa', iterations: 1, csrf_param: 'p', csrf_token: 't' }), {
+        status: 200,
+      });
+    }
+    return new Response(JSON.stringify({ err: 0 }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const client = new RouterClient({ routerAddress: '192.168.3.1', username: 'admin', password: 'x' });
+    await client.setDeviceName('InternetGatewayDevice.LANDevice.1.Hosts.Host.21.', 'Watch, Ira');
+    const posted = calls.find((call) => call.url.endsWith('/api/system/changedevicename'));
+    assert.ok(posted);
+    assert.match(posted.body, /"action":"update"/);
+    assert.match(posted.body, /"ActualName":"Watch, Ira"/);
+    assert.match(posted.body, /InternetGatewayDevice.LANDevice.1.Hosts.Host.21./);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test('allows forgetting an offline device that is not this machine', () => {
   assert.doesNotThrow(() =>
     assertRemovable({
