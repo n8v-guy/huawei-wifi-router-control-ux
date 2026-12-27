@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { UnlockSession } from './unlock.ts';
+import { UnlockSession, holdsVerificationAfterLogin } from './unlock.ts';
 
 test('rejects mutations until a verification unlocks the session', () => {
   const session = new UnlockSession();
@@ -27,4 +27,12 @@ test('replaces the unlock token on the next verification', () => {
   const second = session.unlock();
   assert.equal(session.allows(first), false);
   assert.equal(session.allows(second), true);
+});
+
+test('holds verification after login when a password was submitted', () => {
+  assert.equal(holdsVerificationAfterLogin('s3cret'), true);
+});
+
+test('does not hold verification when the session was restored from the cookie alone', () => {
+  assert.equal(holdsVerificationAfterLogin(''), false);
 });

@@ -825,9 +825,18 @@
       }
     }
 
-    async function holdLoginVerification() {
+    async function holdLoginVerification(password) {
+      if (!password) {
+        heldVerification = false;
+        await lockVerification();
+        return;
+      }
       try {
-        await api('/api/webauthn/hold', { method: 'POST' });
+        await api('/api/webauthn/hold', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password }),
+        });
         heldVerification = pageHasFocus();
         if (!heldVerification) await lockVerification();
       } catch {
@@ -943,8 +952,7 @@
     async function boot() {
       platformReady = await platformAvailable();
       session = await api('/api/session');
-      if (session.passwordSet) await holdLoginVerification();
-      else await lockVerification();
+      await lockVerification();
       if (session.routerAddress) setRouterAddress(session.routerAddress, session.passwordSet);
       if (session.username) els.form.username.value = session.username;
       paintSettingsButton(session.passwordSet);
@@ -1057,13 +1065,14 @@
       event.preventDefault();
       const password = els.form.password.value;
       els.form.password.value = '';
-      await mutate('/api/settings', {
+      const loggedIn = await mutate('/api/settings', {
         routerAddress: els.form.routerAddress.value,
         username: els.form.username.value,
         password,
       });
       session = await api('/api/session');
-      if (session.passwordSet) await holdLoginVerification();
+      if (loggedIn && password) await holdLoginVerification(password);
+      else await lockVerification();
       if (session.routerAddress || els.form.routerAddress.value) setRouterAddress(session.routerAddress || els.form.routerAddress.value, session.passwordSet);
       paintSettingsButton(session.passwordSet);
       setSettingsOpen(false);

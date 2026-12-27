@@ -31,7 +31,7 @@ import {
   type AssertionInput,
   type RegistrationInput,
 } from './webauthn.ts';
-import { UnlockSession } from './unlock.ts';
+import { UnlockSession, holdsVerificationAfterLogin } from './unlock.ts';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT || 8787);
@@ -273,6 +273,12 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     return;
   }
   if (req.method === 'POST' && url.pathname === '/api/webauthn/hold') {
+    const body = await readJson(req);
+    const password = typeof body.password === 'string' ? body.password : '';
+    const cookiePassword = readPasswordCookie(req.headers.cookie);
+    if (!holdsVerificationAfterLogin(password) || password !== cookiePassword) {
+      throw new RouterError('Enter the router password to skip verification after login.');
+    }
     authorize(req);
     send(res, 200, { held: true }, 'application/json; charset=utf-8', grantUnlock());
     return;
@@ -314,7 +320,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (password !== '') cookies.push(passwordCookieHeader(password));
     try {
       await refreshRouter(true);
-      cookies.push(unlockCookieHeader(unlockSession.unlock()));
+      if (holdsVerificationAfterLogin(password)) cookies.push(unlockCookieHeader(unlockSession.unlock()));
       send(res, 200, await state(url, false), 'application/json; charset=utf-8', { 'Set-Cookie': cookies });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

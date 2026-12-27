@@ -1,5 +1,9 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 
+export function holdsVerificationAfterLogin(submittedPassword: string): boolean {
+  return submittedPassword !== '';
+}
+
 export class UnlockSession {
   private token = '';
 
