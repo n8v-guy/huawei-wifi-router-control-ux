@@ -16,6 +16,7 @@ export interface DefaultSortDevice {
   active: boolean;
   associatedSeconds: number | null;
   lastConnectedAt: string | null;
+  whitelisted: boolean;
 }
 
 function ipValue(ip: string): number[] | null {
@@ -195,18 +196,22 @@ function compareDuration(a: DefaultSortDevice, b: DefaultSortDevice): number {
   return b.lastConnectedAt.localeCompare(a.lastConnectedAt);
 }
 
-export function defaultSortDevices<T extends DefaultSortDevice>(devices: T[]): T[] {
+export function defaultSortDevices<T extends DefaultSortDevice>(devices: T[], whitelistMode = false): T[] {
   return [...devices].sort((a, b) => {
+    if (whitelistMode && a.whitelisted !== b.whitelisted) return a.whitelisted ? 1 : -1;
     if (a.active !== b.active) return a.active ? -1 : 1;
     return compareDuration(a, b);
   });
 }
 
-export function sortDevices(devices: DeviceView[], request: SortRequest, now = Date.now()): DeviceView[] {
+export function sortDevices(devices: DeviceView[], request: SortRequest, now = Date.now(), whitelistMode = false): DeviceView[] {
   const sign = request.dir === 'desc' ? -1 : 1;
   return devices
     .map((device, index) => ({ device, index }))
     .sort((left, right) => {
+      if (whitelistMode && request.key !== 'whitelist' && left.device.whitelisted !== right.device.whitelisted) {
+        return left.device.whitelisted ? 1 : -1;
+      }
       const result = compare(left.device, right.device, request, now);
       if (result !== 0) {
         const missing = missingForSort(left.device, request, now) || missingForSort(right.device, request, now);

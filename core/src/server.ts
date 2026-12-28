@@ -192,7 +192,7 @@ async function state(url: URL, refresh: boolean): Promise<unknown> {
   const request = parseSortRequest(view, url.searchParams.get('sort'), url.searchParams.get('dir'));
   return {
     ...snap,
-    devices: request ? sortDevices(filtered, request) : defaultSortDevices(filtered),
+    devices: request ? sortDevices(filtered, request, Date.now(), snap.whitelistMode) : defaultSortDevices(filtered, snap.whitelistMode),
     suggestions: nameWordSuggestions(snap.devices.filter((device) => device.named).map((device) => device.name)),
     nameMax: DEVICE_NAME_MAX,
   };

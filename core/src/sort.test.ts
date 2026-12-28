@@ -140,20 +140,45 @@ test('sorts whitelist members first', () => {
   );
 });
 
-test('defaults to online devices shortest connection first, then offline by recency', () => {
+test('puts non-whitelisted devices first in whitelist mode, then keeps the default order', () => {
   const rows = [
-    { mac: 'AA:BB:CC:DD:EE:10', active: false, associatedSeconds: null, lastConnectedAt: '2026-12-20T00:00:00.000Z' },
-    { mac: 'AA:BB:CC:DD:EE:11', active: true, associatedSeconds: 30, lastConnectedAt: '2026-12-25T18:00:00.000Z' },
-    { mac: 'AA:BB:CC:DD:EE:12', active: true, associatedSeconds: 60, lastConnectedAt: '2026-12-25T18:00:00.000Z' },
-    { mac: 'AA:BB:CC:DD:EE:13', active: true, associatedSeconds: 10, lastConnectedAt: '2026-12-25T18:00:00.000Z' },
-    { mac: 'AA:BB:CC:DD:EE:14', active: true, associatedSeconds: 90, lastConnectedAt: '2026-12-25T18:00:00.000Z' },
-    { mac: 'AA:BB:CC:DD:EE:16', active: true, associatedSeconds: 20, lastConnectedAt: '2026-12-25T18:00:00.000Z' },
-    { mac: 'AA:BB:CC:DD:EE:15', active: false, associatedSeconds: null, lastConnectedAt: '2026-12-24T00:00:00.000Z' },
-    { mac: 'AA:BB:CC:DD:EE:18', active: false, associatedSeconds: null, lastConnectedAt: null },
-    { mac: 'AA:BB:CC:DD:EE:17', active: false, associatedSeconds: null, lastConnectedAt: '2026-12-24T12:00:00.000Z' },
+    { mac: 'AA:BB:CC:DD:EE:11', active: true, associatedSeconds: 90, lastConnectedAt: '2026-12-25T18:00:00.000Z', whitelisted: true },
+    { mac: 'AA:BB:CC:DD:EE:12', active: true, associatedSeconds: 30, lastConnectedAt: '2026-12-25T18:00:00.000Z', whitelisted: false },
+    { mac: 'AA:BB:CC:DD:EE:13', active: false, associatedSeconds: null, lastConnectedAt: '2026-12-20T00:00:00.000Z', whitelisted: false },
+    { mac: 'AA:BB:CC:DD:EE:14', active: true, associatedSeconds: 60, lastConnectedAt: '2026-12-25T18:00:00.000Z', whitelisted: true },
   ];
   assert.deepEqual(
-    defaultSortDevices(rows).map((d) => d.mac),
+    defaultSortDevices(rows, true).map((d) => d.mac),
+    [
+      'AA:BB:CC:DD:EE:12',
+      'AA:BB:CC:DD:EE:13',
+      'AA:BB:CC:DD:EE:14',
+      'AA:BB:CC:DD:EE:11',
+    ],
+  );
+});
+
+test('keeps whitelist as the first key when sorting by another column in whitelist mode', () => {
+  assert.deepEqual(
+    sortDevices(devices, { view: 'connection', key: 'name', dir: 'asc' }, now, true).map((d) => d.name),
+    ['Phone', 'Kitchen tablet', 'Laptop'],
+  );
+});
+
+test('defaults to online devices shortest connection first, then offline by recency', () => {
+  const rows = [
+    { mac: 'AA:BB:CC:DD:EE:10', active: false, associatedSeconds: null, lastConnectedAt: '2026-12-20T00:00:00.000Z', whitelisted: false },
+    { mac: 'AA:BB:CC:DD:EE:11', active: true, associatedSeconds: 30, lastConnectedAt: '2026-12-25T18:00:00.000Z', whitelisted: true },
+    { mac: 'AA:BB:CC:DD:EE:12', active: true, associatedSeconds: 60, lastConnectedAt: '2026-12-25T18:00:00.000Z', whitelisted: false },
+    { mac: 'AA:BB:CC:DD:EE:13', active: true, associatedSeconds: 10, lastConnectedAt: '2026-12-25T18:00:00.000Z', whitelisted: true },
+    { mac: 'AA:BB:CC:DD:EE:14', active: true, associatedSeconds: 90, lastConnectedAt: '2026-12-25T18:00:00.000Z', whitelisted: false },
+    { mac: 'AA:BB:CC:DD:EE:16', active: true, associatedSeconds: 20, lastConnectedAt: '2026-12-25T18:00:00.000Z', whitelisted: true },
+    { mac: 'AA:BB:CC:DD:EE:15', active: false, associatedSeconds: null, lastConnectedAt: '2026-12-24T00:00:00.000Z', whitelisted: true },
+    { mac: 'AA:BB:CC:DD:EE:18', active: false, associatedSeconds: null, lastConnectedAt: null, whitelisted: false },
+    { mac: 'AA:BB:CC:DD:EE:17', active: false, associatedSeconds: null, lastConnectedAt: '2026-12-24T12:00:00.000Z', whitelisted: true },
+  ];
+  assert.deepEqual(
+    defaultSortDevices(rows, false).map((d) => d.mac),
     [
       'AA:BB:CC:DD:EE:13',
       'AA:BB:CC:DD:EE:16',
