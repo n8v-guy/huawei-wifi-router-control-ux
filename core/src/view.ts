@@ -14,6 +14,9 @@ export interface DeviceView {
   isGuest: boolean;
   upRate: number;
   downRate: number;
+  rate: number | null; // null iff the device is offline or the router omitted rate
+  rxKBytes: number;
+  txKBytes: number;
   whitelisted: boolean;
   thisMachine: boolean;
 }

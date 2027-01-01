@@ -16,6 +16,9 @@ function device(partial: Omit<Partial<DeviceView>, 'mac'> & { mac: string; name:
     isGuest: false,
     upRate: 0,
     downRate: 0,
+    rate: null,
+    rxKBytes: 0,
+    txKBytes: 0,
     whitelisted: false,
     thisMachine: false,
     ...partial,
@@ -112,11 +115,11 @@ test('sorts tech mode by rssi and puts missing rssi last', () => {
   );
 });
 
-test('sorts tech mode by combined rate and puts offline devices last', () => {
+test('sorts tech mode by PHY rate and puts missing rates last', () => {
   const rows = [
-    device({ mac: 'AA:BB:CC:DD:EE:41', name: 'Idle', ip: '192.168.3.41', active: true, rssi: -50, upRate: 0, downRate: 0, band: '2.4' }),
+    device({ mac: 'AA:BB:CC:DD:EE:41', name: 'Idle', ip: '192.168.3.41', active: true, rssi: -50, rate: 65, band: '2.4' }),
     device({ mac: 'AA:BB:CC:DD:EE:42', name: 'Gone', ip: '192.168.3.42' }),
-    device({ mac: 'AA:BB:CC:DD:EE:43', name: 'Busy', ip: '192.168.3.43', active: true, rssi: -55, upRate: 10, downRate: 80, band: '5' }),
+    device({ mac: 'AA:BB:CC:DD:EE:43', name: 'Busy', ip: '192.168.3.43', active: true, rssi: -55, rate: 1201, band: '5' }),
   ];
   assert.deepEqual(
     sortDevices(rows, { view: 'tech', key: 'rate', dir: 'desc' }, now).map((d) => d.name),
@@ -128,9 +131,27 @@ test('sorts tech mode by combined rate and puts offline devices last', () => {
   );
 });
 
+test('sorts tech mode by RxKBytes and breaks ties with TxKBytes', () => {
+  const rows = [
+    device({ mac: 'AA:BB:CC:DD:EE:51', name: 'TieLowTx', ip: '192.168.3.51', active: true, rxKBytes: 2048, txKBytes: 512 }),
+    device({ mac: 'AA:BB:CC:DD:EE:52', name: 'HeavyRx', ip: '192.168.3.52', active: true, rxKBytes: 4096, txKBytes: 100 }),
+    device({ mac: 'AA:BB:CC:DD:EE:53', name: 'TieHighTx', ip: '192.168.3.53', active: true, rxKBytes: 2048, txKBytes: 1024 }),
+  ];
+  assert.deepEqual(
+    sortDevices(rows, { view: 'tech', key: 'usage', dir: 'desc' }, now).map((d) => d.name),
+    ['HeavyRx', 'TieHighTx', 'TieLowTx'],
+  );
+  assert.deepEqual(
+    sortDevices(rows, { view: 'tech', key: 'usage', dir: 'asc' }, now).map((d) => d.name),
+    ['TieLowTx', 'TieHighTx', 'HeavyRx'],
+  );
+});
+
 test('rejects a connection sort key while the tech view is on', () => {
   assert.throws(() => parseSortRequest('tech', 'lastConnection', 'desc'), /Unknown sort key/);
+  assert.throws(() => parseSortRequest('tech', 'ip', 'asc'), /Unknown sort key/);
   assert.throws(() => parseSortRequest('connection', 'rssi', 'desc'), /Unknown sort key/);
+  assert.throws(() => parseSortRequest('connection', 'usage', 'desc'), /Unknown sort key/);
 });
 
 test('sorts whitelist members first', () => {

@@ -19,6 +19,9 @@ function host(actualName: string): Record<string, unknown> {
     InterfaceType: '5GHz',
     Active: true,
     ID: DEVICE_ID,
+    RxKBytes: 3072,
+    TxKBytes: 1536,
+    rate: 780,
   };
 }
 
@@ -45,6 +48,9 @@ test('shows the router ActualName as the device name', async () => {
     const row = model.snapshot().devices.find((device) => device.mac === MAC);
     assert.equal(row?.name, 'Watch, Ira');
     assert.equal(row?.named, true);
+    assert.equal(row?.rxKBytes, 3072);
+    assert.equal(row?.txKBytes, 1536);
+    assert.equal(row?.rate, 780);
   } finally {
     globalThis.fetch = original;
   }

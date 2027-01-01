@@ -33,6 +33,9 @@ export interface RouterDevice {
   isGuest: boolean;
   upRate: number;
   downRate: number;
+  rate: number | null; // null iff the router omitted rate
+  rxKBytes: number;
+  txKBytes: number;
   associatedSeconds: number | null; // null iff the device is offline or the router omitted duration
   lastConnectedAt: string | null; // null iff the router sent no AccessRecord
   deviceId: string | null; // null iff the router omitted ID

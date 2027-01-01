@@ -249,7 +249,7 @@
       <div><button type="button" data-sort="name">Device</button></div>
       <div><button type="button" data-sort="lastConnection" id="connectionHead">Connection</button></div>
       <div class="band-col"><button type="button" data-sort="band" id="bandHead">Band</button></div>
-      <div><button type="button" data-sort="ip">Address</button></div>
+      <div><button type="button" data-sort="ip" id="addrHead">Address</button></div>
       <div class="whitelist-col"><button type="button" data-sort="whitelist">Whitelist</button></div>
       <div class="fill-col"></div>
     </div>
@@ -285,6 +285,7 @@
       q: document.getElementById('q'),
       connectionHead: document.getElementById('connectionHead'),
       bandHead: document.getElementById('bandHead'),
+      addrHead: document.getElementById('addrHead'),
       settings: document.getElementById('settings'),
       form: document.getElementById('settingsForm'),
       settingsBtn: document.getElementById('settingsBtn'),
@@ -508,10 +509,11 @@
       return online + '/' + total + ' online';
     }
 
-    function formatRate(value) {
-      const n = Math.max(0, Number(value) || 0);
-      if (n >= 1024) return (n / 1024).toFixed(n >= 10240 ? 0 : 1) + 'M';
-      return String(n);
+    function formatUsage(kbytes) {
+      const n = Math.max(0, Number(kbytes) || 0) / 1024;
+      if (n >= 10) return n.toFixed(0);
+      if (n === 0 || Number.isInteger(n)) return String(n);
+      return n.toFixed(1);
     }
 
     function connectionSortKey() {
@@ -522,25 +524,33 @@
       return techOn() ? 'rate' : 'band';
     }
 
+    function addrSortKey() {
+      return techOn() ? 'usage' : 'ip';
+    }
+
     function sortKeys() {
       return techOn()
-        ? ['name', 'rssi', 'rate', 'ip', 'whitelist']
+        ? ['name', 'rssi', 'rate', 'usage', 'whitelist']
         : ['name', 'band', 'ip', 'lastConnection', 'whitelist'];
     }
 
     function remapSortKey(nextTech) {
       if (nextTech && sortKey === 'lastConnection') sortKey = 'rssi';
       else if (nextTech && sortKey === 'band') sortKey = 'rate';
+      else if (nextTech && sortKey === 'ip') sortKey = 'usage';
       else if (!nextTech && sortKey === 'rssi') sortKey = 'lastConnection';
       else if (!nextTech && sortKey === 'rate') sortKey = 'band';
+      else if (!nextTech && sortKey === 'usage') sortKey = 'ip';
     }
 
     function paintTechHeads() {
       const tech = techOn();
       els.connectionHead.textContent = tech ? 'RSSI' : 'Connection';
       els.bandHead.textContent = tech ? 'Rate' : 'Band';
+      els.addrHead.textContent = tech ? 'Usage' : 'Address';
       els.connectionHead.dataset.sort = connectionSortKey();
       els.bandHead.dataset.sort = bandSortKey();
+      els.addrHead.dataset.sort = addrSortKey();
     }
 
     function viewParams() {
@@ -740,8 +750,13 @@
           const addr = document.createElement('td');
           addr.className = 'addr-col';
           addr.innerHTML = '<small></small><small></small>';
-          addr.children[0].textContent = d.ip ? d.ip + (techOn() && d.isGuest ? ' G' : '') : 'No IP';
-          addr.children[1].textContent = d.mac;
+          if (techOn()) {
+            addr.children[0].textContent = formatUsage(d.rxKBytes) + '/' + formatUsage(d.txKBytes);
+            addr.children[1].textContent = '';
+          } else {
+            addr.children[0].textContent = d.ip ? d.ip : 'No IP';
+            addr.children[1].textContent = d.mac;
+          }
           const seen = document.createElement('td');
           seen.className = 'seen';
           const seenLine = document.createElement('div');
@@ -763,7 +778,7 @@
           if (techOn() && d.active) {
             const rate = document.createElement('small');
             rate.className = 'band';
-            rate.textContent = formatRate(d.upRate) + '/' + formatRate(d.downRate);
+            rate.textContent = d.rate != null ? String(d.rate) : '';
             bandCell.append(rate);
           } else if (d.band) {
             const band = document.createElement('small');
@@ -1014,7 +1029,7 @@
     for (const button of document.querySelectorAll('.cols button[data-sort]')) {
       button.addEventListener('click', () => {
         const key = button.dataset.sort;
-        const start = key === 'band' || key === 'rate' || key === 'lastConnection' || key === 'rssi' || key === 'whitelist' ? 'desc' : 'asc';
+        const start = key === 'band' || key === 'rate' || key === 'usage' || key === 'lastConnection' || key === 'rssi' || key === 'whitelist' ? 'desc' : 'asc';
         if (sortKey !== key) {
           sortKey = key;
           sortDir = start;

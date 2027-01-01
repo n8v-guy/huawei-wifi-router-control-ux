@@ -216,6 +216,9 @@ export class RouterModel {
         isGuest: d.isGuest,
         upRate: d.active ? d.upRate : 0,
         downRate: d.active ? d.downRate : 0,
+        rate: d.active ? d.rate : null,
+        rxKBytes: d.rxKBytes,
+        txKBytes: d.txKBytes,
         whitelisted: this.isWhitelisted(d.mac),
         thisMachine: this.isThisMachine(d.mac),
       });
@@ -235,6 +238,9 @@ export class RouterModel {
         isGuest: false,
         upRate: 0,
         downRate: 0,
+        rate: null,
+        rxKBytes: 0,
+        txKBytes: 0,
         whitelisted: true,
         thisMachine: this.isThisMachine(entry.mac),
       });

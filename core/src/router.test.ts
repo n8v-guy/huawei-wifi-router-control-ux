@@ -9,6 +9,9 @@ const HOST = {
   IPAddress: '192.168.3.3',
   InterfaceType: 'LAN',
   Active: true,
+  RxKBytes: 2048,
+  TxKBytes: '1024',
+  rate: 1000,
 };
 
 function json(body: unknown, status = 200): Response {
@@ -44,6 +47,9 @@ test('re-logs in when HostInfo returns the router’s empty 404 after the sessio
     const client = new RouterClient({ routerAddress: '192.168.3.1', username: 'admin', password: 'x' });
     const first = await client.fetchDevices();
     assert.equal(first.length, 1);
+    assert.equal(first[0]?.rxKBytes, 2048);
+    assert.equal(first[0]?.txKBytes, 1024);
+    assert.equal(first[0]?.rate, 1000);
     const second = await client.fetchDevices();
     assert.equal(second.length, 1);
     assert.equal(second[0]?.mac, '50:8B:B9:62:99:F8');

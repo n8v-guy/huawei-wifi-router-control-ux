@@ -6,7 +6,7 @@ import type { DeviceView } from './view.ts';
 export type SortDir = 'asc' | 'desc';
 export type DeviceListView = 'connection' | 'tech';
 export type ConnectionSortKey = 'name' | 'band' | 'ip' | 'lastConnection' | 'whitelist';
-export type TechSortKey = 'name' | 'rssi' | 'rate' | 'ip' | 'whitelist';
+export type TechSortKey = 'name' | 'rssi' | 'rate' | 'usage' | 'whitelist';
 
 export type SortRequest =
   | { view: 'connection'; key: ConnectionSortKey; dir: SortDir }
@@ -61,10 +61,15 @@ function keepMissingLast(result: number, missing: boolean): number | null {
 }
 
 function compareRate(a: DeviceView, b: DeviceView): number {
-  const left = a.downRate + a.upRate;
-  const right = b.downRate + b.upRate;
-  if (left !== right) return left - right;
-  return a.downRate - b.downRate;
+  if (a.rate == null && b.rate == null) return 0;
+  if (a.rate == null) return 1;
+  if (b.rate == null) return -1;
+  return a.rate - b.rate;
+}
+
+function compareUsage(a: DeviceView, b: DeviceView): number {
+  if (a.rxKBytes !== b.rxKBytes) return a.rxKBytes - b.rxKBytes;
+  return a.txKBytes - b.txKBytes;
 }
 
 function compareConnection(a: DeviceView, b: DeviceView, key: ConnectionSortKey, now: number): number {
@@ -94,16 +99,10 @@ function compareTech(a: DeviceView, b: DeviceView, key: TechSortKey): number {
   switch (key) {
     case 'name':
       return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
-    case 'rate': {
-      if (!a.active && !b.active) return 0;
-      if (!a.active) return 1;
-      if (!b.active) return -1;
+    case 'rate':
       return compareRate(a, b);
-    }
-    case 'ip': {
-      const byIP = compareIP(a.ip, b.ip);
-      return byIP !== 0 ? byIP : a.mac.localeCompare(b.mac);
-    }
+    case 'usage':
+      return compareUsage(a, b);
     case 'rssi': {
       if (a.rssi == null && b.rssi == null) return 0;
       if (a.rssi == null) return 1;
@@ -147,13 +146,12 @@ function missingForSort(device: DeviceView, request: SortRequest, now: number): 
   }
   const key = request.key;
   switch (key) {
-    case 'ip':
-      return !device.ip;
     case 'rssi':
       return device.rssi == null;
     case 'rate':
-      return !device.active;
+      return device.rate == null;
     case 'name':
+    case 'usage':
     case 'whitelist':
       return false;
     default:
@@ -175,7 +173,7 @@ export function parseSortRequest(view: DeviceListView, key: string | null, dir: 
   if (key === null || key === '') return null;
   const parsedDir = parseSortDir(dir);
   if (view === 'tech') {
-    if (key === 'name' || key === 'rssi' || key === 'rate' || key === 'ip' || key === 'whitelist') {
+    if (key === 'name' || key === 'rssi' || key === 'rate' || key === 'usage' || key === 'whitelist') {
       return { view, key, dir: parsedDir };
     }
   } else if (key === 'name' || key === 'band' || key === 'ip' || key === 'lastConnection' || key === 'whitelist') {
